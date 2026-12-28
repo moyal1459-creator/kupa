@@ -1,0 +1,350 @@
+'use strict';
+const $ = s => document.querySelector(s), app = $('#app'), dlg = $('#dlg');
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const money = v => (v < 0 ? '\u200e−' : '') + Math.abs(v).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' ₪';
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const num = t => { const v = parseFloat(String(t).replace(/[^\d.]/g, '')); return isFinite(v) ? round(v) : 0; };
+const now = () => ymd(new Date()), cur = () => now().slice(0, 7);
+
+let S = blank(), M = cur(), F = null, G = null, CAT = null, PIN = '', locked = false, tries = 0, waitTill = 0, storeOK = true, saver = null, hidden = 0, half = true;
+
+/* ---------- pieces ---------- */
+const P = {
+  next: 'M15 5l-7 7 7 7', prev: 'M9 5l7 7-7 7', x: 'M6 6l12 12M18 6L6 18', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', inc: 'M12 4v11M7 10l5 5 5-5M5 20h14', exp: 'M12 15V4M7 9l5-5 5 5M5 20h14',
+  maaser: 'M12 20S4 15 4 9.500A4 4 0 0 1 12 8a4 4 0 0 1 8 1.500C20 15 12 20 12 20z', save: 'M5 20v-6M12 20V9M19 20V4', more: 'M4 7h16M4 12h16M4 17h16', cam: 'M4 8h4l1.500-2.500h5L16 8h4v11H4zM12 16.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7z',
+  bell: 'M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10 21h4', del: 'M9 5h12v14H9l-6-7zM12 9.500l5 5M17 9.500l-5 5', finger: 'M7 19c1-2 1.500-4 1.500-7a3.500 3.500 0 0 1 7 0c0 3-.3 5.500-1.300 8M12 12c0 4-.6 6.500-2 9M5 15c.5-1 .5-2 .5-3a6.500 6.500 0 0 1 13 0c0 2 0 4-.5 6'
+};
+const svg = (n, s = 22) => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24"><path d="${P[n]}"/></svg>`;
+const act = (a, v) => `data-a="${a}"${v === undefined ? '' : ` data-v="${esc(v)}"`}`;
+const months = () => `<div class="row"><button class="ic" ${act('m', -1)} aria-label="החודש הקודם">${svg('prev')}</button><button class="month" ${act('m', 0)} aria-label="${monthFull(M)}, חזרה לחודש הנוכחי">${monthFull(M)}</button><button class="ic" ${act('m', 1)} aria-label="החודש הבא">${svg('next')}</button></div>`;
+const hero = (t, v, sub, mid = 1) => `<div class="hero"><h1>${t}</h1><div class="n big ${mid ? 'mid' : ''} ${v < 0 ? 'bad' : ''}">${money(v)}</div><div class="soft">${sub}</div></div>`;
+const title = (t, back) => `<div class="row"><h1 style="font-size:29px">${t}</h1><button class="ic" ${act('go', back)} aria-label="סגירה">${svg('x', 24)}</button></div>`;
+const head = (t, v) => `<div class="row head"><h2>${t}</h2>${v === undefined ? '' : `<span class="n">${money(v)}</span>`}</div>`;
+const srcName = s => s === 'maaser' ? 'מהמעשר' : !s || s === 'exp' ? '' : 'מקופת ' + (S.goals.find(g => g.id === s)?.name || 'קופה שנמחקה');
+function sub(it) {
+  const d = dateIn(it, M), a = [];
+  if (it.rep === 'fix') {
+    a.push('ב־' + +d.slice(8) + ' לחודש');
+    if (it.when === 'months') { const k = Object.keys(it.months).filter(m => active(it, m)).sort(); a.push('עד ' + monthFull(k[k.length - 1])); }
+    else if (it.to) a.push('עד ' + monthFull(it.to));
+  } else a.push(+d.slice(8) + ' ב' + monthName(d));
+  if (it.kind === 'exp' && srcName(it.src)) a.push(srcName(it.src));
+  if (it.goal) a.push(S.goals.find(g => g.id === it.goal)?.name || '');
+  if (it.rec) a.push('עם קבלה');
+  return a.filter(Boolean).join(', ');
+}
+const item = it => `<button class="row item" ${act('edit', it.id)}><span class="t"><span>${esc(it.name)}</span><span class="soft small">${esc(sub(it))}</span></span><span class="n">${money(it.amt)}</span></button>`;
+const group = (t, l, empty) => `<section>${head(t, total(l))}<div class="list">${l.map(item).join('') || `<p class="soft" style="margin:0;padding-top:14px">${empty}</p>`}</div></section>`;
+const track = (p, c, k = '') => `<div class="track ${k}"><i style="--w:${Math.max(0, Math.min(100, p))}%;background:${c}"></i></div>`;
+const seg = (l, on, a, name) => `<div class="seg" role="group" aria-label="${name}">${l.map(([v, t]) => `<button ${act(a, v)} aria-pressed="${v === on}">${esc(t)}</button>`).join('')}</div>`;
+const addBtn = (t, k) => `<button class="btn end" ${act('add', k)}>${t}</button>`;
+
+/* ---------- screens ---------- */
+const V = {
+  home() {
+    const t = month(S, M), over = t.exp + t.due + t.sav + t.inv, parts = [['exp', t.exp], ['maaser', t.due], ['sav', t.sav], ['inv', t.inv], ['gold', Math.max(0, t.free)]].filter(p => p[1] > 0), pct = v => Math.round(v / (over + Math.max(0, t.free)) * 100);
+    const names = { exp: 'הוצאות', maaser: 'מעשרות', sav: 'חסכונות', inv: 'השקעות', gold: 'פנוי' }, line = (go, c, n, v) => `<button class="row item" ${act('go', go)}><span class="chip" style="background:var(--${c})"></span><span class="t" style="font-size:18px">${n}</span><span class="n" style="font-size:23px">${money(v)}</span></button>`;
+    const list = M === cur() ? reminders(S, new Date()) : [];
+    return months() + hero(t.free < 0 ? 'החודש יצא יותר ממה שנכנס' : 'נשאר לך פנוי החודש', t.free, `מתוך ${money(t.inc)} שנכנסו`, 0) +
+      (parts.length ? `<div class="ingot" role="img" aria-label="${parts.map(p => names[p[0]] + ' ' + pct(p[1]) + ' אחוז').join(', ')}">${parts.map(([c, v]) => `<i style="--v:${v};background:${c === 'gold' ? 'var(--free)' : `var(--${c})`}"></i>`).join('')}</div>`
+        : `<div class="ingot empty"></div><p class="soft" style="margin:0">הפס יתמלא ויראה לאן הולך הכסף אחרי שתוסיף את ההכנסה הראשונה.</p>`) +
+      list.map(r => `<div class="panel warn">${svg('bell')}<span>${esc(r.text)}</span></div>`).join('') +
+      `<div class="list">${line('exp', 'exp', 'הוצאות', t.exp)}${line('maaser', 'maaser', 'מעשרות', t.due)}${line('save', 'sav', 'חסכונות', t.sav)}${line('save', 'inv', 'השקעות', t.inv)}</div>
+      <div class="panel duo"><button ${act('go', 'inc')}><span class="soft small">הכנסות קבועות</span><span class="n">${money(total(t.list.filter(i => i.kind === 'inc' && i.rep === 'fix')))}</span></button><button ${act('go', 'inc')}><span class="soft small">הכנסות משתנות</span><span class="n">${money(total(t.list.filter(i => i.kind === 'inc' && i.rep === 'once')))}</span></button></div>` + addBtn('הוספת תנועה', S.items.length ? 'exp' : 'inc');
+  },
+  inc() {
+    const l = occ(S, M).filter(i => i.kind === 'inc');
+    return months() + hero('הכנסות', total(l), 'קבועות ומשתנות יחד') + group('הכנסות קבועות', l.filter(i => i.rep === 'fix'), 'משכורת, קצבה, שכר דירה. מוסיפים פעם אחת והן נרשמות בכל חודש.') + group('הכנסות משתנות', l.filter(i => i.rep === 'once'), 'עבודה חד־פעמית, מכירה או מתנה.') + addBtn('הוספת הכנסה', 'inc');
+  },
+  exp() {
+    const t = month(S, M), l = t.list.filter(i => i.kind === 'exp'), mine = l.filter(isSpend), other = l.filter(i => !isSpend(i)), c = cats(S, M);
+    return months() + hero('הוצאות', t.exp, t.inc ? Math.round(t.exp / t.inc * 100) + '% מההכנסות' : 'עוד לא נרשמו הכנסות החודש') +
+      (S.set.budget ? hot(S, M).map(h => `<button class="panel warn" ${act('cat', h.name)}>${svg('bell')}<span>${esc(h.name)}: ${h.pct > 100 ? 'עברת את התקציב' : 'ניצלת ' + h.pct + '% מהתקציב'}</span></button>`).join('') : '') +
+      group('הוצאות קבועות', mine.filter(i => i.rep === 'fix'), 'משכנתה, ביטוח, חשמל. אפשר גם רק לחודשים מסוימים.') +
+      `<section>${head('הוצאות משתנות', total(mine.filter(i => i.rep === 'once')))}<div class="list">${c.map(k => `<button class="row item" ${act('cat', k.name)}><span class="t"><span>${esc(k.name)}</span><span class="soft small">${k.budget ? (k.sum > k.budget ? 'מעל התקציב ב־' + money(round(k.sum - k.budget)) : 'נשארו ' + money(round(k.budget - k.sum)) + ' בתקציב') : 'בלי תקציב'}</span></span><span class="n">${money(k.sum)}</span></button>`).join('') || '<p class="soft" style="margin:0;padding-top:14px">קניות, דלק, בגדים. לכל סוג אפשר לקבוע תקציב.</p>'}</div></section>` +
+      (other.length ? `<section>${head('לא נספר בהוצאות החודש')}<div class="list">${other.map(item).join('')}</div></section>` : '') + addBtn('הוספת הוצאה', 'exp');
+  },
+  cat() {
+    if (!CAT) return V.exp();
+    const l = occ(S, M).filter(i => isSpend(i) && i.rep === 'once' && (i.cat || 'אחר') === CAT), b = S.budgets[CAT] || 0, s = total(l);
+    return title(esc(CAT), 'exp') + `<div class="hero"><div class="n big mid">${money(s)}</div><div class="soft">${b ? 'מתוך תקציב של ' + money(b) + ' ל' + monthName(M) : monthFull(M)}</div></div>` + (b ? track(s / b * 100, s >= b * .9 ? 'var(--exp)' : 'var(--gold)') : '') +
+      `<label for="bud">תקציב לחודש, בשקלים<input id="bud" inputmode="decimal" value="${b || ''}" placeholder="בלי תקציב"></label><button class="btn line" ${act('budget')}>שמירת התקציב</button>` +
+      `<section>${head('תנועות')}<div class="list">${l.map(item).join('') || '<p class="soft">אין תנועות בחודש הזה.</p>'}</div></section>` + addBtn('הוספת הוצאה', 'exp');
+  },
+  maaser() {
+    const t = month(S, M), r = rateIn(S, M), l = t.list.filter(isGiving);
+    const s = t.left < 0 ? `נתת ${money(t.given)}. העודף יעבור לחודש הבא` : `נתת ${money(t.given)} מתוך ${money(Math.max(0, t.need))}` + (t.carry > 0 ? `, כולל ${money(t.carry)} שעברו מחודשים קודמים` : t.carry < 0 ? `, אחרי ${money(-t.carry)} שנתת מראש` : '');
+    return months() + hero(t.left < 0 ? 'נתת יותר מהמעשר' : 'נשאר לתת', Math.abs(t.left), s) + track(t.need > 0 ? t.given / t.need * 100 : t.given || t.due ? 100 : 0, 'var(--maaser)', 'tall') + seg([[10, 'מעשר 10%'], [20, 'חומש 20%']], r, 'rate', 'שיעור ההפרשה') + group('למי נתת', l, 'כאן יופיעו הנתינות שלך, וגם תרומות קבועות שיורדות מהמעשר.') + addBtn('הוספת נתינה', 'maaser');
+  },
+  save() {
+    const t = month(S, M), g = S.goals.filter(g => g.kind === 'sav'), sav = t.list.filter(i => i.kind === 'sav'), inv = t.list.filter(i => i.kind === 'inv'), all = invSum(S, M);
+    return months() + hero('הפקדות החודש', round(t.sav + t.inv), 'חסכונות והשקעות יחד') +
+      `<section>${head('יעדי חיסכון')}<div class="list">${g.map(goalRow).join('')}<button class="row" style="color:var(--gold);font-weight:600" ${act('goal', 'sav')}>פתיחת יעד חדש</button></div></section>` +
+      group('הפקדות לחיסכון', sav, 'אין הפקדות בחודש הזה.') + `<div>${group('השקעות', inv, 'קרן השתלמות, קופת גמל, תיק השקעות.')}${all ? `<div class="soft small">הופקדו עד היום ${money(all)}, בלי רווחים והפסדים</div>` : ''}</div>` + addBtn('הוספת הפקדה', 'sav');
+  },
+  funds() {
+    const g = S.goals.filter(g => g.kind === 'fund'), s = round(g.reduce((a, x) => a + goalSum(S, x, M), 0));
+    return title('קופות לחגים ולאירועים', 'more') + `<div class="hero"><div class="n big mid">${money(s)}</div><div class="soft">נצבר בכל הקופות</div></div>` +
+      (g.map(x => { const v = goalSum(S, x, M), l = round(x.target - v); return `<button class="panel" style="display:flex;flex-direction:column;gap:10px;width:100%" ${act('goaledit', x.id)}><span class="row" style="width:100%"><span class="n" style="font-size:23px;white-space:normal">${esc(x.name)}</span><span class="n" style="font-size:22px;color:var(--gold)">${money(v)}</span></span>${track(v / x.target * 100, 'var(--gold)').replace('class="track', 'style="width:100%" class="track')}<span class="row soft small" style="width:100%"><span>יעד ${money(x.target)}</span><span>${l > 0 ? 'נשארו ' + money(l) : 'היעד הושג'}</span></span></button>`; }).join('') || '<p class="soft" style="margin:0">פותחים קופה לפסח, לבר מצווה או לכל אירוע, ומפקידים אליה מעט בכל חודש. כשמגיע הזמן, רושמים את ההוצאות כיורדות מהקופה והן לא מכבידות על החודש.</p>') +
+      `<div class="end" style="display:grid;gap:12px">${g.length ? `<button class="btn" ${act('add', 'fund')}>הפקדה לקופה</button>` : ''}<button class="btn ${g.length ? 'line' : ''}" ${act('goal', 'fund')}>פתיחת קופה</button></div>`;
+  },
+  goal() {
+    if (!G) G = { kind: 'sav', name: '', target: '', open: '' };
+    return title(G.id ? 'עריכה' : G.kind === 'fund' ? 'קופה חדשה' : 'יעד חיסכון חדש', G.kind === 'fund' ? 'funds' : 'save') +
+      `<label for="gname">שם<input id="gname" data-g="name" value="${esc(G.name)}" placeholder="${G.kind === 'fund' ? 'פסח' : 'קרן חירום'}"></label><label for="gtarget">כמה רוצים לצבור, בשקלים<input id="gtarget" data-g="target" inputmode="decimal" value="${esc(G.target)}"></label><label for="gopen">כמה כבר יש שם היום<input id="gopen" data-g="open" inputmode="decimal" value="${esc(G.open)}" placeholder="0"></label><div class="end" style="display:grid;gap:8px"><button class="btn" ${act('goalsave')}>שמירה</button>${G.id ? `<button class="btn quiet" ${act('goaldel')}>מחיקה</button>` : ''}</div>`;
+  },
+  add() {
+    if (!F) F = fresh('exp');
+    const f = F, fix = f.rep === 'fix', gs = S.goals.filter(g => f.fund ? g.kind === 'fund' : true), once = !fix;
+    const ks = [['inc', 'הכנסה'], ['exp', 'הוצאה'], ['maaser', 'מעשרות'], ['sav', 'חיסכון'], ['inv', 'השקעה']];
+    const n = Object.keys(f.months).filter(m => f.months[m]).length, a = num(f.amt), srcs = [['exp', 'מההוצאות'], ['maaser', 'מהמעשר'], ...(S.goals.length ? [['goal', 'מקופה']] : [])], own = !['exp', 'maaser'].includes(f.src);
+    let note = '';
+    if (fix) note = f.when === 'months' ? (n ? `נבחרו ${n} חודשים, ${money(round(a * n))} בסך הכול` : 'סמן את החודשים שבהם זה קורה') : f.id && f.split ? `השינוי יחול מ${monthFull(M)} והלאה. מה שהיה קודם לא ישתנה` : `נרשם בכל חודש, מ${monthFull(f.from || M)} והלאה`;
+    const extra = f.kind === 'inc' && a ? `${rateIn(S, M)}% מההכנסה, ${money(round(a * rateIn(S, M) / 100))}, יתווספו למעשרות` : f.kind === 'exp' && f.src === 'maaser' ? 'יורד מהמעשר ולא נספר בהוצאות' : f.kind === 'exp' && own ? 'יורד מהקופה ולא נספר בהוצאות החודש' : '';
+    return title(f.id ? 'עריכת תנועה' : 'הוספת תנועה', f.back || 'home') +
+      `<label for="amt">סכום בשקלים<input class="sum" id="amt" data-f="amt" inputmode="decimal" autocomplete="off" value="${esc(f.amt)}" placeholder="0"></label>` +
+      (f.id ? '' : `<div class="picks" role="group" aria-label="סוג">${ks.map(([k, t]) => `<button ${act('kind', k)} aria-pressed="${k === f.kind}">${t}</button>`).join('')}</div>`) +
+      `<label for="name">תיאור<input id="name" data-f="name" autocomplete="off" value="${esc(f.name)}" placeholder="${{ inc: 'משכורת', exp: 'ביטוח', maaser: 'בית הכנסת', sav: 'הפקדה חודשית', inv: 'קרן השתלמות' }[f.kind]}"></label>` +
+      (f.id ? '' : seg([['fix', 'קבועה בכל חודש'], ['once', 'חד־פעמית']], f.rep, 'rep', 'קבועה או חד־פעמית')) +
+      (f.kind === 'exp' ? `<div class="lab">מאיפה זה יורד${seg(srcs, own ? 'goal' : f.src, 'src', 'מאיפה זה יורד')}</div>` + (own ? sel('srcg', 'איזו קופה', S.goals, f.src) : '') : '') +
+      (f.kind === 'sav' && gs.length ? sel('goal', f.fund ? 'לאיזו קופה' : 'לאיזה יעד', [...(f.fund ? [] : [{ id: '', name: 'בלי יעד' }]), ...gs], f.goal) : '') +
+      (f.kind === 'exp' && once && f.src === 'exp' ? `<div class="lab">סוג ההוצאה<div class="picks">${[...new Set([...CATS, ...Object.keys(S.budgets)])].map(c => `<button ${act('pickcat', c)} aria-pressed="${c === f.cat}">${esc(c)}</button>`).join('')}</div></div>` : '') +
+      (once ? `<label for="date">תאריך<input id="date" type="date" data-f="date" value="${f.date}"></label>` : `<label for="day">באיזה יום בחודש<input id="day" data-f="day" inputmode="numeric" value="${esc(f.day)}"></label><div class="lab">מתי${seg([['all', 'בכל חודש'], ['months', 'בחודשים מסוימים']], f.when, 'when', 'מתי')}</div>`) +
+      (fix && f.when === 'months' ? `<div><div class="row"><button class="ic" ${act('y', -1)} aria-label="השנה הקודמת">${svg('prev')}</button><span class="n" style="font-size:22px">${f.year}</span><button class="ic" ${act('y', 1)} aria-label="השנה הבאה">${svg('next')}</button></div><div class="picks m">${MONTHS.map((t, i) => { const k = f.year + '-' + pad(i + 1); return `<button ${act('pm', k)} aria-pressed="${!!f.months[k]}">${t}</button>`; }).join('')}</div></div>` : '') +
+      (once ? `<input type="file" id="file" accept="image/*" hidden>${f.photo ? `<img class="shot" alt="הקבלה" src="${f.photo}"><button class="btn quiet" ${act('unphoto')}>הסרת הקבלה</button>` : `<button class="btn line" style="border-style:dashed" ${act('photo')}>${svg('cam')}צילום קבלה</button>`}` : '') +
+      `<div class="soft" id="note">${[note, extra].filter(Boolean).map(t => `<div>${t}</div>`).join('')}</div><div class="end" style="display:grid;gap:8px"><button class="btn" ${act('saveitem')}>שמירה</button>${f.id ? `<button class="btn quiet" ${act('delitem')}>מחיקה</button>` : ''}</div>`;
+  },
+  more() {
+    const s = S.set, sw = (k, t, on = s[k]) => `<div class="row"><span>${t}</span><button class="sw" role="switch" aria-checked="${!!on}" aria-label="${t}" ${act('set', k)}><i></i></button></div>`;
+    const lnk = (g, t, d) => `<button class="panel row" style="width:100%" ${act('go', g)}><span class="t"><span style="display:block">${t}</span><span class="soft small">${d}</span></span>${svg('next', 20)}</button>`;
+    return `<h1 style="font-size:31px">עוד</h1><div style="display:grid;gap:8px">${lnk('sum', 'סיכומים וגרפים', 'השוואה בין חודשים וייצוא לאקסל')}${lnk('funds', 'קופות לחגים ולאירועים', 'פסח, בר מצווה ועוד')}</div>` +
+      `<section>${head('תזכורות והתראות')}<div class="list">${sw('bills', 'חשבונות, יומיים לפני')}${sw('maaser', 'מעשרות, בסוף החודש')}${sw('dep', 'הפקדות לחיסכון ולהשקעות')}${sw('budget', 'כשמגיעים ל־90% מתקציב')}</div><div style="display:grid;gap:10px;padding-top:12px">${canNotify() ? `<button class="btn line" ${act('notify')}>הפעלת התראות בטלפון</button>` : ''}<button class="btn line" ${act('ics')}>הוספת התאריכים ליומן</button><div class="soft small">היומן הוא הדרך הבטוחה לקבל תזכורת בזמן. הסכומים לא נכנסים אליו.</div></div></section>` +
+      `<section>${head('פרטיות ומראה')}<div class="list">${sw('lock', 'נעילה בקוד', s.lock)}${s.lock && canFinger() ? sw('finger', 'כניסה בטביעת אצבע', s.lock.cred) : ''}${sw('light', 'מצב בהיר')}</div></section>` +
+      `<section>${head('גיבוי')}<div style="display:grid;gap:10px;padding-top:12px"><div class="soft small">${S.backup ? 'הגיבוי האחרון: ' + S.backup.split('-').reverse().join('/') : 'עוד לא נשמר גיבוי.'} הנתונים נמצאים רק במכשיר הזה, ובלי גיבוי הם יאבדו אם המכשיר יאבד. קובץ הגיבוי לא נעול, אז כדאי לשמור אותו במקום פרטי.</div><div class="two"><button class="btn line" ${act('backup')}>שמירת גיבוי</button><button class="btn line" ${act('restore')}>שחזור מגיבוי</button></div><input type="file" id="bfile" accept=".json,application/json" hidden></div></section>`;
+  },
+  sum() {
+    const y = M.slice(0, 4), l = Array.from({ length: half ? 6 : 12 }, (_, i) => half ? addM(M, i - 5) : y + '-' + pad(i + 1)), d = l.map(m => ({ m, ...month(S, m) })), top = Math.max(1, ...d.map(x => Math.max(x.inc, x.exp))), t = d.find(x => x.m === M), sum = k => round(d.reduce((a, x) => a + x[k], 0)), used = d.filter(x => x.inc || x.exp).length || 1;
+    const r = (n, v) => `<div class="row"><span>${n}</span><span class="n" style="font-size:22px">${money(v)}</span></div>`;
+    return title('סיכומים וגרפים', 'more') + seg([[1, 'חצי שנה'], [0, 'כל ' + y]], half ? 1 : 0, 'half', 'תקופה') +
+      `<div class="row" style="justify-content:flex-start;gap:24px"><span class="row" style="gap:8px"><i class="chip" style="height:14px;background:var(--gold)"></i>הכנסות</span><span class="row" style="gap:8px"><i class="chip" style="height:14px;background:var(--exp)"></i>הוצאות</span></div>` +
+      `<div class="chart">${d.map(x => `<button ${act('pick', x.m)} aria-pressed="${x.m === M}" aria-label="${monthFull(x.m)}: הכנסות ${money(x.inc)}, הוצאות ${money(x.exp)}"><i style="--h:${x.inc / top * 96}%;background:var(--gold)"></i><i style="--h:${x.exp / top * 96}%;background:var(--exp)"></i></button>`).join('')}</div><div class="axis" aria-hidden="true">${l.map(m => `<span>${+m.slice(5)}</span>`).join('')}</div>` +
+      `<div class="panel"><div class="soft small">${monthFull(M)}</div><div class="two"><span>נכנס <span class="n">${money(t.inc)}</span></span><span>יצא <span class="n">${money(t.exp)}</span></span></div></div>` +
+      `<section>${head(half ? 'שישה חודשים' : 'שנת ' + y)}<div class="list">${r('הכנסות', sum('inc'))}${r('הוצאות', sum('exp'))}${r('ניתן למעשרות', sum('given'))}${r('חסכונות והשקעות', round(sum('sav') + sum('inv')))}${r('ממוצע הוצאות לחודש', round(Math.round(sum('exp') / used)))}</div></section><button class="btn line end" ${act('xlsx')}>ייצוא לאקסל</button>`;
+  },
+  pin() {
+    return title('קוד כניסה', 'more') + `<p class="soft" style="margin:0">בחר 4 ספרות. אם תשכח את הקוד, הדרך היחידה להיכנס היא למחוק את הנתונים ולשחזר מגיבוי, אז כדאי לשמור גיבוי קודם.</p>` + keypad(F && F.first ? 'הקש שוב את אותו קוד' : 'הקש קוד חדש');
+  }
+};
+const goalRow = g => { const v = goalSum(S, g, M); return `<button style="display:flex;flex-direction:column;gap:8px;padding:14px 0" ${act('goaledit', g.id)}><span class="row" style="width:100%"><span>${esc(g.name)}</span><span class="n" style="font-size:21px">${money(v)}</span></span><span style="width:100%;display:block">${track(v / g.target * 100, 'var(--sav)')}</span><span class="soft small">מתוך יעד של ${money(g.target)}</span></button>`; };
+const sel = (id, t, l, v) => `<label for="${id}">${t}<select id="${id}">${l.map(g => `<option value="${esc(g.id)}" ${g.id === v ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>`;
+const keypad = t => `<div style="display:flex;flex-direction:column;align-items:center;gap:20px;padding-top:12px"><h2 style="font-size:28px" role="status">${t}</h2><div class="dots" role="img" aria-label="הוקשו ${PIN.length} ספרות מתוך 4">${[0, 1, 2, 3].map(i => `<i class="${i < PIN.length ? 'f' : ''}"></i>`).join('')}</div><div class="keys">${'123456789'.split('').map(k => `<button ${act('key', k)}>${k}</button>`).join('')}<span></span><button ${act('key', 0)}>0</button><button class="x" aria-label="מחיקה" ${act('key', 'x')}>${svg('del', 28)}</button></div></div>`;
+
+/* ---------- drawing and moving between screens ---------- */
+const NAV = [['home', 'בית'], ['inc', 'הכנסות'], ['exp', 'הוצאות'], ['maaser', 'מעשרות'], ['save', 'חיסכון'], ['more', 'עוד']], INSIDE = { sum: 'more', funds: 'more', cat: 'exp' }, BARE = ['add', 'goal', 'pin'];
+const view = () => { const h = location.hash.slice(1); return V[h] ? h : 'home'; };
+let shown = '';
+function draw() {
+  document.documentElement.classList.toggle('light', !!S.set.light);
+  $('meta[name=theme-color]').content = S.set.light ? '#ebdcc0' : '#24130b';
+  if (locked) {
+    app.className = 'bare lock'; $('#nav').innerHTML = '';
+    app.innerHTML = `<img alt="" src="icon-192.png">` + keypad(Date.now() < waitTill ? 'יותר מדי ניסיונות. נסה שוב בעוד חצי דקה' : tries ? 'הקוד לא נכון, נסה שוב' : 'הכנסת קוד') + (S.set.lock.cred && canFinger() ? `<button class="btn line" style="max-width:280px" ${act('finger')}>${svg('finger')}כניסה בטביעת אצבע</button>` : '') + `<button class="btn quiet" ${act('forgot')}>שכחתי את הקוד</button>`;
+    return;
+  }
+  const v = view(), bare = BARE.includes(v), y = v === shown ? scrollY : 0, id = document.activeElement?.id;
+  app.className = bare ? 'bare' : '';
+  app.innerHTML = (storeOK ? '' : '<div class="panel warn">הדפדפן לא מאפשר לשמור כאן נתונים. מה שתזין יימחק בסגירה.</div>') + V[v]();
+  $('#nav').innerHTML = bare ? '' : `<nav aria-label="ניווט ראשי"><div>${NAV.map(([k, t]) => `<a href="#${k}" ${(INSIDE[v] || v) === k ? 'aria-current="page"' : ''}>${svg(k)}${t}</a>`).join('')}</div></nav>`;
+  shown = v; scrollTo(0, y); if (id && $('#' + id)) $('#' + id).focus({ preventScroll: true });
+}
+const go = v => { if (view() === v) draw(); else location.hash = v; };
+let tt; const toast = t => { const e = $('#toast'); e.textContent = t; e.className = 'on'; clearTimeout(tt); tt = setTimeout(() => e.className = '', 3200); };
+function ask(t, body, buttons) {
+  return new Promise(ok => {
+    dlg.innerHTML = `<div class="c"><h2 style="font-size:24px">${t}</h2><div>${body}</div>${buttons.map(([v, l, k]) => `<button class="btn ${k || 'line'}" value="${v}">${l}</button>`).join('')}</div>`;
+    dlg.onclick = e => { const b = e.target.closest('button'); if (b) { dlg.close(b.value); } };
+    dlg.onclose = () => ok(dlg.returnValue || ''); dlg.returnValue = ''; dlg.showModal();
+  });
+}
+const chan = 'BroadcastChannel' in self ? new BroadcastChannel('kupa') : null;
+async function store() {
+  try { await DB.put('kv', 'db', S); storeOK = true; chan?.postMessage(1); return true; }
+  catch (e) { storeOK = false; toast('השמירה נכשלה. ייתכן שאין מקום פנוי בטלפון'); return false; }
+}
+if (chan) chan.onmessage = async () => { S = await DB.get('kv', 'db') || S; if (!BARE.includes(view())) draw(); };
+
+/* ---------- adding and editing ---------- */
+function fresh(k) {
+  const c = cur(), fund = k === 'fund', kind = fund ? 'sav' : k, gs = S.goals.filter(g => !fund || g.kind === 'fund');
+  return { kind, fund, amt: '', name: '', rep: 'once', src: 'exp', cat: CAT && view() === 'cat' ? CAT : 'אוכל', goal: fund && gs[0] ? gs[0].id : '', date: M === c ? now() : M + '-01', day: M === c ? +now().slice(8) : 1, when: 'all', months: {}, year: +M.slice(0, 4), from: null, photo: null, back: BARE.includes(view()) ? 'home' : view() };
+}
+async function openItem(id) {
+  const it = S.items.find(i => i.id === id); if (!it) return;
+  F = { cat: 'אחר', src: 'exp', goal: '', months: {}, when: 'all', day: 1, date: M + '-01', ...it, months: { ...it.months }, amt: String(it.amt), year: +M.slice(0, 4), photo: it.rec ? await DB.get('rec', id).catch(() => null) : null, back: view() };
+  F.split = it.rep === 'fix' && hadBefore(it); go('add');
+}
+const hadBefore = it => { const f = it.when === 'all' ? it.from : Object.keys(it.months).filter(m => active(it, m)).sort()[0]; return !!f && f < M; };
+async function saveItem() {
+  const f = F, amt = num(f.amt), name = f.name.trim(), day = Math.round(num(f.day));
+  if (!amt) return toast('חסר סכום'), $('#amt').focus();
+  if (f.rep === 'fix' && (day < 1 || day > 31)) return toast('יום בחודש הוא מספר בין 1 ל־31'), $('#day').focus();
+  if (f.rep === 'once' && !/^\d{4}-\d\d-\d\d$/.test(f.date)) return toast('חסר תאריך'), $('#date').focus();
+  const months = Object.fromEntries(Object.keys(f.months).filter(m => f.months[m]).map(m => [m, 1]));
+  if (f.rep === 'fix' && f.when === 'months' && !Object.keys(months).length) return toast('סמן לפחות חודש אחד');
+  const old = f.id && S.items.find(i => i.id === f.id), n = { id: f.id || uid(), kind: f.kind, name: name || (f.kind === 'exp' && f.rep === 'once' && f.src === 'exp' ? f.cat : KINDS[f.kind]), amt, rep: f.rep };
+  if (f.kind === 'exp') { n.src = f.src; if (f.rep === 'once') n.cat = f.cat; }
+  if (f.kind === 'sav' && f.goal) n.goal = f.goal;
+  if (f.rep === 'once') { n.date = f.date; if (f.photo) n.rec = 1; }
+  else {
+    n.day = day; n.when = f.when; n.months = f.when === 'months' ? months : {}; n.from = f.when === 'all' ? (old && old.from) || M : old ? old.from : null; n.to = old ? old.to : null;
+    /* an edit from this month on leaves the earlier months as they were */
+    if (old && hadBefore(old)) {
+      const same = old.when === 'months' && f.when === 'months' && old.amt === n.amt && old.day === n.day && old.name === n.name && old.src === n.src && old.goal === n.goal;
+      if (!same) { old.to = addM(M, -1); n.id = uid(); n.from = M; S.items.push(n); await done(); return; }
+    }
+  }
+  const before = hot(S, n.date ? n.date.slice(0, 7) : M).map(c => c.name);
+  old ? S.items[S.items.indexOf(old)] = n : S.items.push(n);
+  try { if (n.rec) await DB.put('rec', n.id, f.photo); else if (old && old.rec) await DB.del('rec', n.id); } catch (e) { n.rec = 0; toast('הקבלה לא נשמרה'); }
+  const alert = S.set.budget && hot(S, n.date ? n.date.slice(0, 7) : M).find(c => !before.includes(c.name));
+  await done(alert && `${alert.name}: ${alert.pct > 100 ? 'עברת את התקציב' : 'הגעת ל־' + alert.pct + '% מהתקציב'}`);
+}
+async function done(msg) { const b = F?.back || 'home'; if (await store()) toast(msg || 'נשמר'); F = null; go(b); navigator.storage?.persist?.().catch(() => {}); }
+async function delItem() {
+  const it = S.items.find(i => i.id === F.id), split = it.rep === 'fix' && hadBefore(it);
+  const r = await ask('מחיקה של ' + esc(it.name), split ? 'אפשר להפסיק מהחודש הזה ולשמור את מה שהיה, או למחוק גם מהעבר.' : 'אי אפשר לבטל את המחיקה.', [...(split ? [['stop', 'להפסיק מ' + monthFull(M), '']] : []), ['all', split ? 'למחוק גם מהעבר' : 'למחוק', split ? 'line' : ''], ['', 'ביטול', 'quiet']]);
+  if (!r) return;
+  if (r === 'stop') it.to = addM(M, -1); else { S.items = S.items.filter(i => i !== it); if (it.rec) await DB.del('rec', it.id).catch(() => {}); }
+  await done(r === 'stop' ? 'הופסק' : 'נמחק');
+}
+function shrink(file) {
+  return new Promise((ok, no) => { const i = new Image(), u = URL.createObjectURL(file); i.onload = () => { const k = Math.min(1, 1400 / Math.max(i.width, i.height)), c = document.createElement('canvas'); c.width = i.width * k; c.height = i.height * k; c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); URL.revokeObjectURL(u); ok(c.toDataURL('image/jpeg', .72)); }; i.onerror = no; i.src = u; });
+}
+
+/* ---------- files ---------- */
+async function give(filename, data, type) {
+  const blob = new Blob([data], { type });
+  if (window.claude?.use) {
+    saver ||= await claude.use('downloads');
+    if (!saver) { toast('אי אפשר לשמור קבצים מכאן'); return false; }
+    try { await saver.save({ filename, data: blob }); return true; } catch (e) { toast(e.code === 'declined' ? 'הקובץ לא נשמר' : 'אי אפשר לשמור את הקובץ מכאן'); return false; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); return true;
+}
+async function backup() {
+  const copy = { ...S, set: { ...S.set, lock: null } };
+  if (await give('kupa-backup-' + now() + '.json', JSON.stringify({ app: 'kupa', data: copy, rec: await DB.all('rec').catch(() => ({})) }), 'application/json')) { S.backup = now(); await store(); toast('הגיבוי נשמר'); draw(); }
+}
+/* A backup is a file from outside: keep only what has the right shape */
+function clean(d) {
+  const n = blank(), ym = /^\d{4}-\d\d$/, id = t => typeof t === 'string' && /^[\w-]{1,40}$/.test(t), amt = v => typeof v === 'number' && isFinite(v) && v >= 0, str = t => String(t ?? '').slice(0, 200);
+  for (const g of d.goals || []) if (id(g.id) && amt(g.target)) n.goals.push({ id: g.id, kind: g.kind === 'fund' ? 'fund' : 'sav', name: str(g.name), target: g.target || 1, open: amt(g.open) ? g.open : 0 });
+  for (const i of d.items || []) {
+    if (!id(i.id) || !KINDS[i.kind] || !amt(i.amt)) continue;
+    const o = { id: i.id, kind: i.kind, name: str(i.name), amt: i.amt, rep: i.rep === 'fix' ? 'fix' : 'once' };
+    if (o.rep === 'once') { if (!/^\d{4}-\d\d-\d\d$/.test(i.date)) continue; o.date = i.date; if (i.rec) o.rec = 1; }
+    else { o.day = Math.min(31, Math.max(1, Math.round(+i.day) || 1)); o.when = i.when === 'months' ? 'months' : 'all'; o.months = Object.fromEntries(Object.keys(i.months || {}).filter(m => ym.test(m)).map(m => [m, 1])); o.from = ym.test(i.from) ? i.from : null; o.to = ym.test(i.to) ? i.to : null; if (o.when === 'all' && !o.from) continue; }
+    if (o.kind === 'exp') { o.src = id(i.src) ? i.src : 'exp'; if (i.cat) o.cat = str(i.cat); }
+    if (id(i.goal)) o.goal = i.goal;
+    n.items.push(o);
+  }
+  for (const [k, v] of Object.entries(d.budgets || {})) if (amt(v) && v) n.budgets[str(k)] = v;
+  n.rates.push(...(d.rates || []).filter(r => ym.test(r.from) && r.from !== '0000-00' && [10, 20].includes(r.rate)).map(r => ({ from: r.from, rate: r.rate })));
+  if ((d.rates || []).some(r => r.from === '0000-00' && r.rate === 20)) n.rates[0].rate = 20;
+  for (const k of ['bills', 'maaser', 'dep', 'budget', 'light']) if (typeof d.set?.[k] === 'boolean') n.set[k] = d.set[k];
+  return n;
+}
+async function restore(file) {
+  let j; try { j = JSON.parse(await file.text()); if (j.app !== 'kupa') throw 0; } catch (e) { return toast('זה לא קובץ גיבוי של האפליקציה'); }
+  const n = clean(j.data || {});
+  if (!await ask('שחזור מגיבוי', `בקובץ יש ${n.items.length} תנועות. הן יחליפו את כל מה שיש עכשיו באפליקציה.`, [['yes', 'שחזור', ''], ['', 'ביטול', 'quiet']])) return;
+  n.set.lock = S.set.lock; S = n; await DB.clear('rec').catch(() => {});
+  for (const i of n.items) { const r = i.rec && j.rec?.[i.id]; if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(r || '')) await DB.put('rec', i.id, r).catch(() => {}); else delete i.rec; }
+  if (await store()) toast('הנתונים שוחזרו'); draw();
+}
+
+/* ---------- lock ---------- */
+const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))), un64 = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+const canFinger = () => top === self && isSecureContext && !!self.PublicKeyCredential;
+const canNotify = () => top === self && 'Notification' in self && 'serviceWorker' in navigator;
+async function hash(pin, salt) { const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']); return b64(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 200000, hash: 'SHA-256' }, k, 256)); }
+async function key(k) {
+  if (locked && Date.now() < waitTill) return;
+  if (PIN.length === 4) return;
+  PIN = k === 'x' ? PIN.slice(0, -1) : PIN + k; draw();
+  if (PIN.length < 4) return;
+  const p = PIN; await new Promise(r => setTimeout(r, 150));
+  if (locked) {
+    if (await hash(p, un64(S.set.lock.salt)) === S.set.lock.hash) { locked = false; tries = 0; } else if (++tries % 5 === 0) { waitTill = Date.now() + 3e4; setTimeout(draw, 30100); }
+  } else if (!F?.first) F = { first: p };
+  else if (F.first !== p) { F = null; toast('הקודים לא זהים. נסה שוב'); }
+  else { const s = crypto.getRandomValues(new Uint8Array(16)); S.set.lock = { salt: b64(s), hash: await hash(p, s) }; F = null; PIN = ''; if (await store()) toast('הנעילה פעילה'); return go('more'); }
+  PIN = ''; draw();
+}
+async function finger() {
+  try { await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id: un64(S.set.lock.cred) }], userVerification: 'required', timeout: 6e4 } }); locked = false; tries = 0; PIN = ''; draw(); } catch (e) { toast('לא זוהתה טביעת אצבע. אפשר להקיש קוד'); }
+}
+async function addFinger() {
+  try { const c = await navigator.credentials.create({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: 'My Bank' }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'kupa', displayName: 'My Bank' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' } } }); S.set.lock.cred = b64(c.rawId); await store(); toast('טביעת האצבע הופעלה'); } catch (e) { toast('הטלפון לא אישר טביעת אצבע'); }
+  draw();
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) hidden = Date.now(); else if (S.set.lock && !locked && Date.now() - hidden > 6e4) { locked = true; PIN = ''; if (dlg.open) dlg.close(''); draw(); } });
+
+/* ---------- what each button does ---------- */
+const A = {
+  go: v => { F = null; go(v); },
+  m: v => { M = +v ? addM(M, +v) : cur(); draw(); }, pick: v => { M = v; draw(); }, half: v => { half = !!+v; draw(); },
+  add: v => { F = fresh(v); go('add'); }, edit: openItem, cat: v => { CAT = v; go('cat'); },
+  kind: v => { F.kind = v; F.fund = false; F.goal = ''; draw(); }, rep: v => { F.rep = v; draw(); }, when: v => { F.when = v; draw(); },
+  src: v => { F.src = v === 'goal' ? S.goals[0].id : v; draw(); }, pickcat: v => { F.cat = v; draw(); }, y: v => { F.year += +v; draw(); }, pm: v => { F.months[v] = !F.months[v]; draw(); },
+  photo: () => $('#file').click(), unphoto: () => { F.photo = null; draw(); }, saveitem: saveItem, delitem: delItem,
+  budget: async () => { const b = num($('#bud').value); b ? S.budgets[CAT] = b : delete S.budgets[CAT]; if (await store()) toast(b ? 'התקציב נשמר' : 'התקציב הוסר'); draw(); },
+  rate: async v => { S.rates = S.rates.filter(r => r.from < M); S.rates.push({ from: M, rate: +v }); if (await store()) toast(`${v}% מ${monthFull(M)} והלאה`); draw(); },
+  goal: v => { G = { kind: v, name: '', target: '', open: '' }; go('goal'); }, goaledit: v => { G = { ...S.goals.find(g => g.id === v) }; go('goal'); },
+  goalsave: async () => { const name = String(G.name).trim(), target = num(G.target); if (!name) return toast('חסר שם'), $('#gname').focus(); if (!target) return toast('חסר סכום יעד'), $('#gtarget').focus(); const n = { id: G.id || uid(), kind: G.kind, name, target, open: num(G.open) }, i = S.goals.findIndex(g => g.id === n.id); i < 0 ? S.goals.push(n) : S.goals[i] = n; if (await store()) toast('נשמר'); G = null; go(n.kind === 'fund' ? 'funds' : 'save'); },
+  goaldel: async () => { if (!await ask('מחיקה של ' + esc(G.name), 'היעד יימחק. ההפקדות עצמן יישארו רשומות בחודשים שלהן.', [['yes', 'למחוק', ''], ['', 'ביטול', 'quiet']])) return; const k = G.kind; S.goals = S.goals.filter(g => g.id !== G.id); G = null; if (await store()) toast('נמחק'); go(k === 'fund' ? 'funds' : 'save'); },
+  set: async v => {
+    if (v === 'lock') { if (!S.set.lock) { F = null; PIN = ''; return go('pin'); } S.set.lock = null; toast('הנעילה בוטלה'); }
+    else if (v === 'finger') { if (!S.set.lock.cred) return addFinger(); delete S.set.lock.cred; }
+    else S.set[v] = !S.set[v];
+    await store(); draw();
+  },
+  key, finger, backup, restore: () => $('#bfile').click(),
+  forgot: async () => { if (!await ask('שכחת את הקוד?', 'כדי להיכנס צריך למחוק את כל הנתונים מהטלפון, ואחר כך אפשר לשחזר מקובץ גיבוי. בלי גיבוי הנתונים יאבדו.', [['', 'חזרה', ''], ['wipe', 'למחוק הכול', 'line']])) return; S = blank(); await DB.clear('rec').catch(() => {}); await store(); locked = false; PIN = ''; tries = 0; go('more'); draw(); },
+  xlsx: () => give('kupa-' + now() + '.xlsx', book(S, cur()), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+  ics: async () => { if (await give('kupa-reminders.ics', calendar(S, new Date()), 'text/calendar')) toast('פתח את הקובץ כדי להוסיף ליומן'); },
+  notify: async () => {
+    if (await Notification.requestPermission() !== 'granted') return toast('ההתראות חסומות בהגדרות הטלפון');
+    const r = await navigator.serviceWorker.ready; let auto = false;
+    try { await r.periodicSync.register('remind', { minInterval: 432e5 }); auto = true; } catch (e) { }
+    await r.showNotification('My Bank', { body: 'ההתראות פעילות', icon: 'icon-192.png', dir: 'rtl' });
+    toast(auto ? 'ההתראות פעילות' : 'התראות יופיעו כשהאפליקציה פתוחה. לתזכורת בטוחה הוסף ליומן');
+  }
+};
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b.dataset.v); });
+document.addEventListener('input', e => {
+  const t = e.target; if (t.dataset.f && F) F[t.dataset.f] = t.value; if (t.dataset.g && G) G[t.dataset.g] = t.value;
+  if (t.dataset.f === 'amt') { const n = $('#note'), d = document.createElement('div'); d.innerHTML = V.add(); n.innerHTML = d.querySelector('#note').innerHTML; }
+});
+document.addEventListener('change', async e => {
+  const t = e.target;
+  if (t.id === 'srcg') F.src = t.value; if (t.id === 'goal') F.goal = t.value;
+  if (t.id === 'file' && t.files[0]) { try { F.photo = await shrink(t.files[0]); } catch (x) { toast('אי אפשר לקרוא את התמונה הזאת'); } draw(); }
+  if (t.id === 'bfile' && t.files[0]) { const f = t.files[0]; t.value = ''; restore(f); }
+});
+document.addEventListener('keydown', e => { if ((locked || view() === 'pin') && !dlg.open) { if (/^\d$/.test(e.key)) key(e.key); else if (e.key === 'Backspace') key('x'); } });
+addEventListener('hashchange', () => { if (view() !== 'add' && view() !== 'pin') F = null; if (view() !== 'pin' && !locked) PIN = ''; draw(); });
+
+/* ---------- start ---------- */
+(async () => {
+  try { S = { ...blank(), ...await DB.get('kv', 'db') }; } catch (e) { storeOK = false; }
+  locked = !!S.set.lock;
+  window.claude?.hot?.snapshot(() => view() === 'pin' ? {} : { F, G, M, CAT });
+  const boot = d => { if (d?.M) ({ F, G, M, CAT } = d); draw(); };
+  window.claude?.hot?.ready ? claude.hot.ready(boot) : boot(window.claude?.hot?.data);
+  if (window.claude?.use) claude.use('downloads').then(d => saver = d);
+  else if ('serviceWorker' in navigator && top === self && /^http/.test(location.protocol)) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    if ('Notification' in self && Notification.permission === 'granted') navigator.serviceWorker.ready.then(async r => { const sent = await DB.get('kv', 'sent') || {}; for (const n of reminders(S, new Date())) if (!sent[n.key]) { await r.showNotification('My Bank', { body: n.text, tag: n.key, icon: 'icon-192.png', dir: 'rtl' }); sent[n.key] = Date.now(); } await DB.put('kv', 'sent', sent); });
+  }
+})();

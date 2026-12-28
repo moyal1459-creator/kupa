@@ -23,7 +23,8 @@ const head = (t, v) => `<div class="row head"><h2>${t}</h2>${v === undefined ? '
 const srcName = s => s === 'maaser' ? 'מהמעשר' : !s || s === 'exp' ? '' : 'מקופת ' + (S.goals.find(g => g.id === s)?.name || 'קופה שנמחקה');
 function sub(it) {
   const d = dateIn(it, M), a = [];
-  if (it.rep === 'fix') {
+  if (it.rep === 'week') a.push('בכל יום ' + DAYS[it.week] + ', ' + money(it.each), it.times === 1 ? 'פעם אחת החודש' : it.times + ' פעמים החודש');
+  else if (it.rep === 'fix') {
     a.push('ב־' + +d.slice(8) + ' לחודש');
     if (it.when === 'months') { const k = Object.keys(it.months).filter(m => active(it, m)).sort(); a.push('עד ' + monthFull(k[k.length - 1])); }
     else if (it.to) a.push('עד ' + monthFull(it.to));
@@ -95,21 +96,22 @@ const V = {
   },
   add() {
     if (!F) F = fresh('exp');
-    const f = F, fix = f.rep === 'fix', gs = S.goals.filter(g => f.fund ? g.kind === 'fund' : true), once = !fix;
+    const f = F, fix = f.rep === 'fix', week = f.rep === 'week', gs = S.goals.filter(g => f.fund ? g.kind === 'fund' : true), once = f.rep === 'once';
     const ks = [['inc', 'הכנסה'], ['exp', 'הוצאה'], ['maaser', 'מעשרות'], ['sav', 'חיסכון'], ['inv', 'השקעה']];
     const n = Object.keys(f.months).filter(m => f.months[m]).length, a = num(f.amt), srcs = [['exp', 'מההוצאות'], ['maaser', 'מהמעשר'], ...(S.goals.length ? [['goal', 'מקופה']] : [])], own = !['exp', 'maaser'].includes(f.src);
     let note = '';
     if (fix) note = f.when === 'months' ? (n ? `נבחרו ${n} חודשים, ${money(round(a * n))} בסך הכול` : 'סמן את החודשים שבהם זה קורה') : f.id && f.split ? `השינוי יחול מ${monthFull(M)} והלאה. מה שהיה קודם לא ישתנה` : `נרשם בכל חודש, מ${monthFull(f.from || M)} והלאה`;
+    if (week) { const n = weekDates(f, M).length; note = `ב${monthName(M)} ${n === 1 ? 'פעם אחת' : n + ' פעמים'}, ${money(round(a * n))} מהמעשר` + (f.id && f.split ? `. השינוי יחול ${M === cur() ? 'מהיום' : 'מ' + monthFull(M)} והלאה` : ''); }
     const extra = f.kind === 'inc' && a ? `${rateIn(S, M)}% מההכנסה, ${money(round(a * rateIn(S, M) / 100))}, יתווספו למעשרות` : f.kind === 'exp' && f.src === 'maaser' ? 'יורד מהמעשר ולא נספר בהוצאות' : f.kind === 'exp' && own ? 'יורד מהקופה ולא נספר בהוצאות החודש' : '';
     return title(f.id ? 'עריכת תנועה' : 'הוספת תנועה', f.back || 'home') +
-      `<label for="amt">סכום בשקלים<input class="sum" id="amt" data-f="amt" inputmode="decimal" autocomplete="off" value="${esc(f.amt)}" placeholder="0"></label>` +
+      `<label for="amt">${week ? 'סכום לכל שבוע, בשקלים' : 'סכום בשקלים'}<input class="sum" id="amt" data-f="amt" inputmode="decimal" autocomplete="off" value="${esc(f.amt)}" placeholder="0"></label>` +
       (f.id ? '' : `<div class="picks" role="group" aria-label="סוג">${ks.map(([k, t]) => `<button ${act('kind', k)} aria-pressed="${k === f.kind}">${t}</button>`).join('')}</div>`) +
       `<label for="name">תיאור<input id="name" data-f="name" autocomplete="off" value="${esc(f.name)}" placeholder="${{ inc: 'משכורת', exp: 'ביטוח', maaser: 'בית הכנסת', sav: 'הפקדה חודשית', inv: 'קרן השתלמות' }[f.kind]}"></label>` +
-      (f.id ? '' : seg([['fix', 'קבועה בכל חודש'], ['once', 'חד־פעמית']], f.rep, 'rep', 'קבועה או חד־פעמית')) +
+      (f.id ? '' : seg([['fix', 'קבועה בכל חודש'], ...(f.kind === 'maaser' ? [['week', 'קבועה בכל שבוע']] : []), ['once', 'חד־פעמית']], f.rep, 'rep', 'קבועה או חד־פעמית')) +
       (f.kind === 'exp' ? `<div class="lab">מאיפה זה יורד${seg(srcs, own ? 'goal' : f.src, 'src', 'מאיפה זה יורד')}</div>` + (own ? sel('srcg', 'איזו קופה', S.goals, f.src) : '') : '') +
       (f.kind === 'sav' && gs.length ? sel('goal', f.fund ? 'לאיזו קופה' : 'לאיזה יעד', [...(f.fund ? [] : [{ id: '', name: 'בלי יעד' }]), ...gs], f.goal) : '') +
       (f.kind === 'exp' && once && f.src === 'exp' ? `<div class="lab">סוג ההוצאה<div class="picks">${[...new Set([...CATS, ...Object.keys(S.budgets)])].map(c => `<button ${act('pickcat', c)} aria-pressed="${c === f.cat}">${esc(c)}</button>`).join('')}</div></div>` : '') +
-      (once ? `<label for="date">תאריך<input id="date" type="date" data-f="date" value="${f.date}"></label>` : `<label for="day">באיזה יום בחודש<input id="day" data-f="day" inputmode="numeric" value="${esc(f.day)}"></label><div class="lab">מתי${seg([['all', 'בכל חודש'], ['months', 'בחודשים מסוימים']], f.when, 'when', 'מתי')}</div>`) +
+      (once ? `<label for="date">תאריך<input id="date" type="date" data-f="date" value="${f.date}"></label>` : week ? `<div class="lab">באיזה יום בשבוע<div class="picks">${DAYS.slice(0, 6).map((t, i) => `<button ${act('wd', i)} aria-pressed="${i === f.week}">${t}</button>`).join('')}</div></div>${f.id ? '' : `<label for="start">החל מתאריך<input id="start" type="date" data-f="start" value="${f.start}"></label>`}` : `<label for="day">באיזה יום בחודש<input id="day" data-f="day" inputmode="numeric" value="${esc(f.day)}"></label><div class="lab">מתי${seg([['all', 'בכל חודש'], ['months', 'בחודשים מסוימים']], f.when, 'when', 'מתי')}</div>`) +
       (fix && f.when === 'months' ? `<div><div class="row"><button class="ic" ${act('y', -1)} aria-label="השנה הקודמת">${svg('prev')}</button><span class="n" style="font-size:22px">${f.year}</span><button class="ic" ${act('y', 1)} aria-label="השנה הבאה">${svg('next')}</button></div><div class="picks m">${MONTHS.map((t, i) => { const k = f.year + '-' + pad(i + 1); return `<button ${act('pm', k)} aria-pressed="${!!f.months[k]}">${t}</button>`; }).join('')}</div></div>` : '') +
       (once ? `<input type="file" id="file" accept="image/*" hidden>${f.photo ? `<img class="shot" alt="הקבלה" src="${f.photo}"><button class="btn quiet" ${act('unphoto')}>הסרת הקבלה</button>` : `<button class="btn line" style="border-style:dashed" ${act('photo')}>${svg('cam')}צילום קבלה</button>`}` : '') +
       `<div class="soft" id="note">${[note, extra].filter(Boolean).map(t => `<div>${t}</div>`).join('')}</div><div class="end" style="display:grid;gap:8px"><button class="btn" ${act('saveitem')}>שמירה</button>${f.id ? `<button class="btn quiet" ${act('delitem')}>מחיקה</button>` : ''}</div>`;
@@ -183,18 +185,22 @@ if (chan) chan.onmessage = async () => { S = await DB.get('kv', 'db') || S; if (
 /* ---------- adding and editing ---------- */
 function fresh(k) {
   const c = cur(), fund = k === 'fund', kind = fund ? 'sav' : k, gs = S.goals.filter(g => !fund || g.kind === 'fund');
-  return { kind, fund, amt: '', name: '', rep: 'once', src: 'exp', cat: CAT && view() === 'cat' ? CAT : 'אוכל', goal: fund && gs[0] ? gs[0].id : '', date: M === c ? now() : M + '-01', day: M === c ? +now().slice(8) : 1, when: 'all', months: {}, year: +M.slice(0, 4), from: null, photo: null, back: BARE.includes(view()) ? 'home' : view() };
+  return { kind, fund, amt: '', name: '', rep: 'once', src: 'exp', cat: CAT && view() === 'cat' ? CAT : 'אוכל', goal: fund && gs[0] ? gs[0].id : '', date: M === c ? now() : M + '-01', day: M === c ? +now().slice(8) : 1, when: 'all', week: 5, start: M === c ? now() : M + '-01', months: {}, year: +M.slice(0, 4), from: null, photo: null, back: BARE.includes(view()) ? 'home' : view() };
 }
 async function openItem(id) {
   const it = S.items.find(i => i.id === id); if (!it) return;
   F = { cat: 'אחר', src: 'exp', goal: '', months: {}, when: 'all', day: 1, date: M + '-01', ...it, months: { ...it.months }, amt: String(it.amt), year: +M.slice(0, 4), photo: it.rec ? await DB.get('rec', id).catch(() => null) : null, back: view() };
-  F.split = it.rep === 'fix' && hadBefore(it); go('add');
+  F.split = it.rep !== 'once' && hadBefore(it); go('add');
 }
-const hadBefore = it => { const f = it.when === 'all' ? it.from : Object.keys(it.months).filter(m => active(it, m)).sort()[0]; return !!f && f < M; };
+/* Weekly items change from today; monthly ones from the month on screen */
+const cut = () => M === cur() ? now() : M + '-01';
+const dayBefore = d => { const [y, m, k] = d.split('-').map(Number); return ymd(new Date(y, m - 1, k - 1)); };
+const hadBefore = it => { if (it.rep === 'week') return it.start < cut(); const f = it.when === 'all' ? it.from : Object.keys(it.months).filter(m => active(it, m)).sort()[0]; return !!f && f < M; };
 async function saveItem() {
   const f = F, amt = num(f.amt), name = f.name.trim(), day = Math.round(num(f.day));
   if (!amt) return miss('צריך לכתוב סכום למעלה', '#amt');
   if (f.rep === 'fix' && (day < 1 || day > 31)) return miss('יום בחודש הוא מספר בין 1 ל־31', '#day');
+  if (f.rep === 'week' && !/^\d{4}-\d\d-\d\d$/.test(f.start)) return miss('חסר תאריך התחלה', '#start');
   if (f.rep === 'once' && !/^\d{4}-\d\d-\d\d$/.test(f.date)) return miss('חסר תאריך', '#date');
   const months = Object.fromEntries(Object.keys(f.months).filter(m => f.months[m]).map(m => [m, 1]));
   if (f.rep === 'fix' && f.when === 'months' && !Object.keys(months).length) return miss('צריך לסמן לפחות חודש אחד', '.picks.m');
@@ -202,7 +208,10 @@ async function saveItem() {
   if (f.kind === 'exp') { n.src = f.src; if (f.rep === 'once') n.cat = f.cat; }
   if (f.kind === 'sav' && f.goal) n.goal = f.goal;
   if (f.rep === 'once') { n.date = f.date; if (f.photo) n.rec = 1; }
-  else {
+  else if (f.rep === 'week') {
+    n.week = f.week; n.start = f.start; n.end = old ? old.end : null;
+    if (old && hadBefore(old) && (old.amt !== n.amt || old.week !== n.week || old.name !== n.name)) { old.end = dayBefore(cut()); n.id = uid(); n.start = cut(); S.items.push(n); await done(); return; }
+  } else {
     n.day = day; n.when = f.when; n.months = f.when === 'months' ? months : {}; n.from = f.when === 'all' ? (old && old.from) || M : old ? old.from : null; n.to = old ? old.to : null;
     /* an edit from this month on leaves the earlier months as they were */
     if (old && hadBefore(old)) {
@@ -218,10 +227,10 @@ async function saveItem() {
 }
 async function done(msg) { const b = F?.back || 'home'; F = null; go(b); if (await store()) toast(msg || 'נשמר'); else draw(); navigator.storage?.persist?.().catch(() => {}); }
 async function delItem() {
-  const it = S.items.find(i => i.id === F.id), split = it.rep === 'fix' && hadBefore(it);
-  const r = await ask('מחיקה של ' + esc(it.name), split ? 'אפשר להפסיק מהחודש הזה ולשמור את מה שהיה, או למחוק גם מהעבר.' : 'אי אפשר לבטל את המחיקה.', [...(split ? [['stop', 'להפסיק מ' + monthFull(M), '']] : []), ['all', split ? 'למחוק גם מהעבר' : 'למחוק', split ? 'line' : ''], ['', 'ביטול', 'quiet']]);
+  const it = S.items.find(i => i.id === F.id), split = it.rep !== 'once' && hadBefore(it), at = it.rep === 'week' && M === cur() ? 'להפסיק מהיום' : 'להפסיק מ' + monthFull(M);
+  const r = await ask('מחיקה של ' + esc(it.name), split ? 'אפשר להפסיק מעכשיו ולשמור את מה שהיה, או למחוק גם מהעבר.' : 'אי אפשר לבטל את המחיקה.', [...(split ? [['stop', at, '']] : []), ['all', split ? 'למחוק גם מהעבר' : 'למחוק', split ? 'line' : ''], ['', 'ביטול', 'quiet']]);
   if (!r) return;
-  if (r === 'stop') it.to = addM(M, -1); else { S.items = S.items.filter(i => i !== it); if (it.rec) await DB.del('rec', it.id).catch(() => {}); }
+  if (r === 'stop') { if (it.rep === 'week') it.end = dayBefore(cut()); else it.to = addM(M, -1); } else { S.items = S.items.filter(i => i !== it); if (it.rec) await DB.del('rec', it.id).catch(() => {}); }
   await done(r === 'stop' ? 'הופסק' : 'נמחק');
 }
 function shrink(file) {
@@ -248,7 +257,8 @@ function clean(d) {
   for (const g of d.goals || []) if (id(g.id) && amt(g.target)) n.goals.push({ id: g.id, kind: g.kind === 'fund' ? 'fund' : 'sav', name: str(g.name), target: g.target || 1, open: amt(g.open) ? g.open : 0 });
   for (const i of d.items || []) {
     if (!id(i.id) || !KINDS[i.kind] || !amt(i.amt)) continue;
-    const o = { id: i.id, kind: i.kind, name: str(i.name), amt: i.amt, rep: i.rep === 'fix' ? 'fix' : 'once' };
+    const o = { id: i.id, kind: i.kind, name: str(i.name), amt: i.amt, rep: ['fix', 'week'].includes(i.rep) ? i.rep : 'once' }, dt = t => /^\d{4}-\d\d-\d\d$/.test(t);
+    if (o.rep === 'week') { if (!dt(i.start) || !(i.week >= 0 && i.week <= 6)) continue; o.week = Math.floor(i.week); o.start = i.start; o.end = dt(i.end) ? i.end : null; } else
     if (o.rep === 'once') { if (!/^\d{4}-\d\d-\d\d$/.test(i.date)) continue; o.date = i.date; if (i.rec) o.rec = 1; }
     else { o.day = Math.min(31, Math.max(1, Math.round(+i.day) || 1)); o.when = i.when === 'months' ? 'months' : 'all'; o.months = Object.fromEntries(Object.keys(i.months || {}).filter(m => ym.test(m)).map(m => [m, 1])); o.from = ym.test(i.from) ? i.from : null; o.to = ym.test(i.to) ? i.to : null; if (o.when === 'all' && !o.from) continue; }
     if (o.kind === 'exp') { o.src = id(i.src) ? i.src : 'exp'; if (i.cat) o.cat = str(i.cat); }
@@ -321,7 +331,8 @@ const A = {
   go: v => { F = null; go(v); },
   m: v => { M = +v ? addM(M, +v) : cur(); draw(); }, pick: v => { M = v; draw(); }, half: v => { half = !!+v; draw(); },
   add: v => { F = fresh(v); go('add'); }, edit: openItem, cat: v => { CAT = v; go('cat'); },
-  kind: v => { F.kind = v; F.fund = false; F.goal = ''; draw(); }, rep: v => { F.rep = v; draw(); }, when: v => { F.when = v; draw(); },
+  wd: v => { F.week = +v; draw(); },
+  kind: v => { F.kind = v; if (v !== 'maaser' && F.rep === 'week') F.rep = 'once'; F.fund = false; F.goal = ''; draw(); }, rep: v => { F.rep = v; draw(); }, when: v => { F.when = v; draw(); },
   src: v => { F.src = v === 'goal' ? S.goals[0].id : v; draw(); }, pickcat: v => { F.cat = v; draw(); }, y: v => { F.year += +v; draw(); }, pm: v => { F.months[v] = !F.months[v]; draw(); },
   photo: () => $('#file').click(), unphoto: () => { F.photo = null; draw(); }, saveitem: saveItem, delitem: delItem,
   budget: async () => { const b = num($('#bud').value); b ? S.budgets[CAT] = b : delete S.budgets[CAT]; if (await store()) toast(b ? 'התקציב נשמר' : 'התקציב הוסר'); draw(); },
@@ -348,7 +359,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-a]')
 document.addEventListener('input', e => {
   document.querySelectorAll('.err').forEach(x => x.remove()); e.target.classList.remove('bad-in');
   const t = e.target; if (t.dataset.f && F) F[t.dataset.f] = t.value; if (t.dataset.g && G) G[t.dataset.g] = t.value;
-  if (t.dataset.f === 'amt') { const n = $('#note'), d = document.createElement('div'); d.innerHTML = V.add(); n.innerHTML = d.querySelector('#note').innerHTML; }
+  if (t.dataset.f === 'amt' || t.dataset.f === 'start') { const n = $('#note'), d = document.createElement('div'); d.innerHTML = V.add(); n.innerHTML = d.querySelector('#note').innerHTML; }
 });
 document.addEventListener('change', async e => {
   const t = e.target;

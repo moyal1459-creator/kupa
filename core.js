@@ -18,19 +18,28 @@ function blank() {
     set: { bills: true, maaser: true, dep: true, budget: true, light: false, lock: null }, sent: {}, backup: null };
 }
 
+const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+/* Every date in month m on which a weekly item falls */
+function weekDates(it, m) {
+  const out = [], first = new Date(+m.slice(0, 4), +m.slice(5) - 1, 1).getDay();
+  for (let d = 1 + (it.week - first + 7) % 7; d <= daysIn(m); d += 7) { const k = m + '-' + pad(d); if (k >= it.start && (!it.end || k <= it.end)) out.push(k); }
+  return out;
+}
 /* Does this item happen in month m? */
 function active(it, m) {
   if (it.rep === 'once') return it.date.slice(0, 7) === m;
+  if (it.rep === 'week') return weekDates(it, m).length > 0;
   return (!it.from || m >= it.from) && (!it.to || m <= it.to) && (it.when === 'all' || !!it.months[m]);
 }
-const dateIn = (it, m) => it.rep === 'once' ? it.date : m + '-' + pad(Math.min(it.day, daysIn(m)));
-const occ = (S, m) => S.items.filter(it => active(it, m)).sort((a, b) => dateIn(a, m) < dateIn(b, m) ? -1 : 1);
+const dateIn = (it, m) => it.rep === 'once' ? it.date : it.rep === 'week' ? weekDates(it, m)[0] : m + '-' + pad(Math.min(it.day, daysIn(m)));
+/* A weekly item stands in the month with the sum of all its weeks */
+const occ = (S, m) => S.items.filter(it => active(it, m)).map(it => { if (it.rep !== 'week') return it; const n = weekDates(it, m).length; return { ...it, each: it.amt, times: n, amt: round(it.amt * n) }; }).sort((a, b) => dateIn(a, m) < dateIn(b, m) ? -1 : 1);
 
 /* The first month that holds anything */
 function firstMonth(S) {
   let f = null;
   for (const it of S.items) {
-    const c = it.rep === 'once' ? [it.date.slice(0, 7)] : it.when === 'all' ? [it.from] : Object.keys(it.months).filter(m => active(it, m));
+    const c = it.rep === 'once' ? [it.date.slice(0, 7)] : it.rep === 'week' ? [it.start.slice(0, 7)] : it.when === 'all' ? [it.from] : Object.keys(it.months).filter(m => active(it, m));
     for (const m of c) if (m && (!f || m < f)) f = m;
   }
   return f;
@@ -78,6 +87,7 @@ function reminders(S, now) {
   const today = ymd(now), m = today.slice(0, 7), out = [], soon = [0, 1, 2].map(n => ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() + n)));
   for (const d of soon) for (const it of S.items) {
     const k = d.slice(0, 7);
+    if (it.rep === 'week' && S.set.maaser && d === today && weekDates(it, k).includes(d)) out.push({ key: it.id + d, text: 'הנתינה השבועית היום: ' + it.name });
     if (it.rep !== 'fix' || !active(it, k) || dateIn(it, k) !== d) continue;
     const when = d === soon[0] ? 'היום' : d === soon[1] ? 'מחר' : 'בעוד יומיים';
     if (S.set.bills && (it.kind === 'exp' || it.kind === 'maaser')) out.push({ key: it.id + d, text: it.name + ' יורד ' + when });
@@ -94,6 +104,11 @@ function calendar(S, now) {
   const stamp = now.toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z', ev = [];
   const add = (uid, date, name, days, rule) => ev.push('BEGIN:VEVENT', 'UID:' + uid + '@kupa', 'DTSTAMP:' + stamp, 'DTSTART:' + date.replace(/-/g, '') + 'T090000', 'DURATION:PT15M', ...(rule ? ['RRULE:' + rule] : []), 'SUMMARY:' + esc(name), 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc(name), 'TRIGGER:-P' + days + 'D', 'END:VALARM', 'END:VEVENT');
   for (const it of S.items) {
+    if (it.rep === 'week') {
+      let s = null; for (let k = m0, i = 0; i < 3 && !s; i++, k = addM(k, 1)) s = weekDates(it, k).find(d => d >= ymd(now));
+      if (s) add(it.id, s, it.name, 0, 'FREQ=WEEKLY' + (it.end ? ';UNTIL=' + it.end.replace(/-/g, '') + 'T235959' : ''));
+      continue;
+    }
     if (it.rep !== 'fix' || it.kind === 'inc' || (it.to && it.to < m0)) continue;
     const days = it.kind === 'sav' || it.kind === 'inv' ? 0 : 2;
     if (it.when === 'all') {
@@ -146,7 +161,7 @@ function book(S, last) {
   for (const it of S.items) if (it.rep === 'once' && it.date.slice(0, 7) > last) last = it.date.slice(0, 7);
   for (let m = f; m <= last; m = addM(m, 1)) {
     const t = month(S, m);
-    for (const i of t.list) a.push([dateIn(i, m).split('-').reverse().join('/'), KINDS[i.kind], i.name, i.amt, i.rep === 'fix' ? 'קבועה' : 'משתנה', i.kind === 'exp' && i.rep === 'once' ? i.cat || 'אחר' : '', i.kind === 'exp' ? name(i.src) : '', S.goals.find(g => g.id === i.goal)?.name || '']);
+    for (const i of t.list) for (const day of i.rep === 'week' ? weekDates(i, m) : [dateIn(i, m)]) a.push([day.split('-').reverse().join('/'), KINDS[i.kind], i.name, i.each || i.amt, i.rep === 'fix' ? 'קבועה' : i.rep === 'week' ? 'שבועית' : 'משתנה', i.kind === 'exp' && i.rep === 'once' ? i.cat || 'אחר' : '', i.kind === 'exp' ? name(i.src) : '', S.goals.find(g => g.id === i.goal)?.name || '']);
     b.push([monthFull(m), t.inc, t.exp, t.due, t.given, t.left, t.sav, t.inv, t.free]);
   }
   return xlsx([{ name: 'תנועות', rows: a }, { name: 'סיכום חודשי', rows: b }]);

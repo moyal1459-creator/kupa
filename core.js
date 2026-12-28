@@ -53,12 +53,13 @@ function plain(S, m) {
   return { list: o, inc, exp: total(o.filter(isSpend)), given: total(o.filter(isGiving)),
     sav: total(o.filter(i => i.kind === 'sav')), inv: total(o.filter(i => i.kind === 'inv')), due: round(inc * rateIn(S, m) / 100) };
 }
-/* All the numbers of one month. carry = maaser left over from earlier months (negative: given ahead). */
+/* All the numbers of one month. carry = maaser not yet given in earlier months. gift = given beyond the maaser: a donation, paid from the free money. */
 function month(S, m) {
   const p = plain(S, m), f = firstMonth(S);
   let carry = 0;
-  if (f) for (let k = f; k < m; k = addM(k, 1)) { const q = plain(S, k); carry = round(carry + q.due - q.given); }
-  return { ...p, carry, need: round(p.due + carry), left: round(p.due + carry - p.given), free: round(p.inc - p.exp - p.due - p.sav - p.inv) };
+  if (f) for (let k = f; k < m; k = addM(k, 1)) { const q = plain(S, k); carry = Math.max(0, round(carry + q.due - q.given)); }
+  const need = round(p.due + carry), gift = Math.max(0, round(p.given - need));
+  return { ...p, carry, need, gift, left: Math.max(0, round(need - p.given)), free: round(p.inc - p.exp - p.due - gift - p.sav - p.inv) };
 }
 /* Everything put into a goal or fund, less what was paid from it, up to month m */
 function goalSum(S, g, m) {
@@ -156,13 +157,13 @@ function zip(files) {
 }
 function book(S, last) {
   const name = s => !s || s === 'exp' ? 'הוצאות' : s === 'maaser' ? 'מעשר' : 'קופה: ' + (S.goals.find(g => g.id === s)?.name || 'נמחקה');
-  const a = [['תאריך', 'סוג', 'תיאור', 'סכום', 'קבועה או משתנה', 'קטגוריה', 'יורד מ', 'יעד']], b = [['חודש', 'הכנסות', 'הוצאות', 'מעשר החודש', 'ניתן', 'מעשר שנשאר', 'חסכונות', 'השקעות', 'פנוי']];
+  const a = [['תאריך', 'סוג', 'תיאור', 'סכום', 'קבועה או משתנה', 'קטגוריה', 'יורד מ', 'יעד']], b = [['חודש', 'הכנסות', 'הוצאות', 'מעשר החודש', 'ניתן למעשר', 'מעשר שנשאר', 'תרומות', 'חסכונות', 'השקעות', 'פנוי']];
   const f = firstMonth(S) || last;
   for (const it of S.items) if (it.rep === 'once' && it.date.slice(0, 7) > last) last = it.date.slice(0, 7);
   for (let m = f; m <= last; m = addM(m, 1)) {
     const t = month(S, m);
     for (const i of t.list) for (const day of i.rep === 'week' ? weekDates(i, m) : [dateIn(i, m)]) a.push([day.split('-').reverse().join('/'), KINDS[i.kind], i.name, i.each || i.amt, i.rep === 'fix' ? 'קבועה' : i.rep === 'week' ? 'שבועית' : 'משתנה', i.kind === 'exp' && i.rep === 'once' ? i.cat || 'אחר' : '', i.kind === 'exp' ? name(i.src) : '', S.goals.find(g => g.id === i.goal)?.name || '']);
-    b.push([monthFull(m), t.inc, t.exp, t.due, t.given, t.left, t.sav, t.inv, t.free]);
+    b.push([monthFull(m), t.inc, t.exp, t.due, round(t.given - t.gift), t.left, t.gift, t.sav, t.inv, t.free]);
   }
   return xlsx([{ name: 'תנועות', rows: a }, { name: 'סיכום חודשי', rows: b }]);
 }

@@ -43,14 +43,14 @@ const addBtn = (t, k) => `<button class="btn end" ${act('add', k)}>${t}</button>
 /* ---------- screens ---------- */
 const V = {
   home() {
-    const t = month(S, M), over = t.exp + t.due + t.sav + t.inv, parts = [['exp', t.exp], ['maaser', t.due], ['sav', t.sav], ['inv', t.inv], ['gold', Math.max(0, t.free)]].filter(p => p[1] > 0), pct = v => Math.round(v / (over + Math.max(0, t.free)) * 100);
-    const names = { exp: 'הוצאות', maaser: 'מעשרות', sav: 'חסכונות', inv: 'השקעות', gold: 'פנוי' }, line = (go, c, n, v) => `<button class="row item" ${act('go', go)}><span class="chip" style="background:var(--${c})"></span><span class="t" style="font-size:18px">${n}</span><span class="n" style="font-size:23px">${money(v)}</span></button>`;
+    const t = month(S, M), over = t.exp + t.due + t.gift + t.sav + t.inv, parts = [['exp', t.exp], ['maaser', t.due], ['gift', t.gift], ['sav', t.sav], ['inv', t.inv], ['gold', Math.max(0, t.free)]].filter(p => p[1] > 0), pct = v => Math.round(v / (over + Math.max(0, t.free)) * 100);
+    const names = { exp: 'הוצאות', maaser: 'מעשרות', gift: 'תרומות', sav: 'חסכונות', inv: 'השקעות', gold: 'פנוי' }, line = (go, c, n, v) => `<button class="row item" ${act('go', go)}><span class="chip" style="background:var(--${c})"></span><span class="t" style="font-size:18px">${n}</span><span class="n" style="font-size:23px">${money(v)}</span></button>`;
     const list = M === cur() ? reminders(S, new Date()) : [];
     return months() + hero(t.free < 0 ? 'החודש יצא יותר ממה שנכנס' : 'נשאר לך פנוי החודש', t.free, `מתוך ${money(t.inc)} שנכנסו`, 0) +
       (parts.length ? `<div class="ingot" role="img" aria-label="${parts.map(p => names[p[0]] + ' ' + pct(p[1]) + ' אחוז').join(', ')}">${parts.map(([c, v]) => `<i style="--v:${v};background:${c === 'gold' ? 'var(--free)' : `var(--${c})`}"></i>`).join('')}</div>`
         : `<div class="ingot empty"></div><p class="soft" style="margin:0">הפס יתמלא ויראה לאן הולך הכסף אחרי שתוסיף את ההכנסה הראשונה.</p>`) +
       list.map(r => `<div class="panel warn">${svg('bell')}<span>${esc(r.text)}</span></div>`).join('') +
-      `<div class="list">${line('exp', 'exp', 'הוצאות', t.exp)}${line('maaser', 'maaser', 'מעשרות', t.due)}${line('save', 'sav', 'חסכונות', t.sav)}${line('save', 'inv', 'השקעות', t.inv)}</div>
+      `<div class="list">${line('exp', 'exp', 'הוצאות', t.exp)}${line('maaser', 'maaser', 'מעשרות', t.due)}${t.gift ? line('maaser', 'gift', 'תרומות', t.gift) : ''}${line('save', 'sav', 'חסכונות', t.sav)}${line('save', 'inv', 'השקעות', t.inv)}</div>
       <div class="panel duo"><button ${act('go', 'inc')}><span class="soft small">הכנסות קבועות</span><span class="n">${money(total(t.list.filter(i => i.kind === 'inc' && i.rep === 'fix')))}</span></button><button ${act('go', 'inc')}><span class="soft small">הכנסות משתנות</span><span class="n">${money(total(t.list.filter(i => i.kind === 'inc' && i.rep === 'once')))}</span></button></div>` + addBtn('הוספת תנועה', S.items.length ? 'exp' : 'inc');
   },
   inc() {
@@ -74,8 +74,8 @@ const V = {
   },
   maaser() {
     const t = month(S, M), r = rateIn(S, M), l = t.list.filter(isGiving);
-    const s = t.left < 0 ? `נתת ${money(t.given)}. העודף יעבור לחודש הבא` : `נתת ${money(t.given)} מתוך ${money(Math.max(0, t.need))}` + (t.carry > 0 ? `, כולל ${money(t.carry)} שעברו מחודשים קודמים` : t.carry < 0 ? `, אחרי ${money(-t.carry)} שנתת מראש` : '');
-    return months() + hero(t.left < 0 ? 'נתת יותר מהמעשר' : 'נשאר לתת', Math.abs(t.left), s) + track(t.need > 0 ? t.given / t.need * 100 : t.given || t.due ? 100 : 0, 'var(--maaser)', 'tall') + seg([[10, 'מעשר 10%'], [20, 'חומש 20%']], r, 'rate', 'שיעור ההפרשה') + group('למי נתת', l, 'כאן יופיעו הנתינות שלך, וגם תרומות קבועות שיורדות מהמעשר.') + addBtn('הוספת נתינה', 'maaser');
+    const s = t.gift ? `נתת את כל המעשר, ${money(t.need)}` : `נתת ${money(t.given)} מתוך ${money(t.need)}` + (t.carry > 0 ? `, כולל ${money(t.carry)} שעברו מחודשים קודמים` : '');
+    return months() + hero('נשאר לתת', t.left, s) + track(t.need > 0 ? t.given / t.need * 100 : t.given || t.due ? 100 : 0, 'var(--maaser)', 'tall') + seg([[10, 'מעשר 10%'], [20, 'חומש 20%']], r, 'rate', 'שיעור ההפרשה') + (t.gift ? `<div class="panel row"><span class="chip" style="background:var(--gift)"></span><span style="flex:1"><span style="display:block;font-size:19px">תרומה</span><span class="soft small">מה שנתת מעבר למעשר. יורד מהכסף הפנוי</span></span><span class="n" style="font-size:23px">${money(t.gift)}</span></div>` : '') + group('למי נתת', l, 'כאן יופיעו הנתינות שלך, וגם תרומות קבועות שיורדות מהמעשר.') + addBtn('הוספת נתינה', 'maaser');
   },
   save() {
     const t = month(S, M), g = S.goals.filter(g => g.kind === 'sav'), sav = t.list.filter(i => i.kind === 'sav'), inv = t.list.filter(i => i.kind === 'inv'), all = invSum(S, M);
@@ -102,7 +102,8 @@ const V = {
     let note = '';
     if (fix) note = f.when === 'months' ? (n ? `נבחרו ${n} חודשים, ${money(round(a * n))} בסך הכול` : 'סמן את החודשים שבהם זה קורה') : f.id && f.split ? `השינוי יחול מ${monthFull(M)} והלאה. מה שהיה קודם לא ישתנה` : `נרשם בכל חודש, מ${monthFull(f.from || M)} והלאה`;
     if (week) { const n = weekDates(f, M).length; note = `ב${monthName(M)} ${n === 1 ? 'פעם אחת' : n + ' פעמים'}, ${money(round(a * n))} מהמעשר` + (f.id && f.split ? `. השינוי יחול ${M === cur() ? 'מהיום' : 'מ' + monthFull(M)} והלאה` : ''); }
-    const extra = f.kind === 'inc' && a ? `${rateIn(S, M)}% מההכנסה, ${money(round(a * rateIn(S, M) / 100))}, יתווספו למעשרות` : f.kind === 'exp' && f.src === 'maaser' ? 'יורד מהמעשר ולא נספר בהוצאות' : f.kind === 'exp' && own ? 'יורד מהקופה ולא נספר בהוצאות החודש' : '';
+    const giving = a && !f.id && (f.kind === 'maaser' || (f.kind === 'exp' && f.src === 'maaser')), more = giving ? round(a * (week ? weekDates(f, M).length : 1) - month(S, M).left) : 0;
+    const extra = more > 0 ? `${money(more)} מעבר למעשר, ויירשמו כתרומה` : f.kind === 'inc' && a ? `${rateIn(S, M)}% מההכנסה, ${money(round(a * rateIn(S, M) / 100))}, יתווספו למעשרות` : f.kind === 'exp' && f.src === 'maaser' ? 'יורד מהמעשר ולא נספר בהוצאות' : f.kind === 'exp' && own ? 'יורד מהקופה ולא נספר בהוצאות החודש' : '';
     return title(f.id ? 'עריכת תנועה' : 'הוספת תנועה', f.back || 'home') +
       `<label for="amt">${week ? 'סכום לכל שבוע, בשקלים' : 'סכום בשקלים'}<input class="sum" id="amt" data-f="amt" inputmode="decimal" autocomplete="off" value="${esc(f.amt)}" placeholder="0"></label>` +
       (f.id ? '' : `<div class="picks" role="group" aria-label="סוג">${ks.map(([k, t]) => `<button ${act('kind', k)} aria-pressed="${k === f.kind}">${t}</button>`).join('')}</div>`) +
@@ -131,7 +132,7 @@ const V = {
       `<div class="row" style="justify-content:flex-start;gap:24px"><span class="row" style="gap:8px"><i class="chip" style="height:14px;background:var(--gold)"></i>הכנסות</span><span class="row" style="gap:8px"><i class="chip" style="height:14px;background:var(--exp)"></i>הוצאות</span></div>` +
       `<div class="chart">${d.map(x => `<button ${act('pick', x.m)} aria-pressed="${x.m === M}" aria-label="${monthFull(x.m)}: הכנסות ${money(x.inc)}, הוצאות ${money(x.exp)}"><i style="--h:${x.inc / top * 96}%;background:var(--gold)"></i><i style="--h:${x.exp / top * 96}%;background:var(--exp)"></i></button>`).join('')}</div><div class="axis" aria-hidden="true">${l.map(m => `<span>${+m.slice(5)}</span>`).join('')}</div>` +
       `<div class="panel"><div class="soft small">${monthFull(M)}</div><div class="two"><span>נכנס <span class="n">${money(t.inc)}</span></span><span>יצא <span class="n">${money(t.exp)}</span></span></div></div>` +
-      `<section>${head(half ? 'שישה חודשים' : 'שנת ' + y)}<div class="list">${r('הכנסות', sum('inc'))}${r('הוצאות', sum('exp'))}${r('ניתן למעשרות', sum('given'))}${r('חסכונות והשקעות', round(sum('sav') + sum('inv')))}${r('ממוצע הוצאות לחודש', round(Math.round(sum('exp') / used)))}</div></section><button class="btn line end" ${act('xlsx')}>ייצוא לאקסל</button>`;
+      `<section>${head(half ? 'שישה חודשים' : 'שנת ' + y)}<div class="list">${r('הכנסות', sum('inc'))}${r('הוצאות', sum('exp'))}${r('ניתן למעשרות', round(sum('given') - sum('gift')))}${sum('gift') ? r('תרומות', sum('gift')) : ''}${r('חסכונות והשקעות', round(sum('sav') + sum('inv')))}${r('ממוצע הוצאות לחודש', round(Math.round(sum('exp') / used)))}</div></section><button class="btn line end" ${act('xlsx')}>ייצוא לאקסל</button>`;
   },
   pin() {
     return title('קוד כניסה', 'more') + `<p class="soft" style="margin:0">בחר 4 ספרות. אם תשכח את הקוד, הדרך היחידה להיכנס היא למחוק את הנתונים ולשחזר מגיבוי, אז כדאי לשמור גיבוי קודם.</p>` + keypad(F && F.first ? 'הקש שוב את אותו קוד' : 'הקש קוד חדש');

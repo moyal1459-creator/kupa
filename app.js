@@ -6,7 +6,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const num = t => { const v = parseFloat(String(t).replace(/[^\d.]/g, '')); return isFinite(v) ? round(v) : 0; };
 const now = () => ymd(new Date()), cur = () => now().slice(0, 7);
 
-let S = blank(), M = cur(), F = null, G = null, CAT = null, PIN = '', locked = false, tries = 0, waitTill = 0, storeOK = true, saver = null, hidden = 0, half = true;
+let S = blank(), M = cur(), F = null, G = null, CAT = null, PIN = '', locked = false, tries = 0, waitTill = 0, storeOK = true, saver = null, hidden = 0, half = true, busy = false;
 
 /* ---------- pieces ---------- */
 const P = {
@@ -153,12 +153,12 @@ function draw() {
   }
   const v = view(), bare = BARE.includes(v), y = v === shown ? scrollY : 0, id = document.activeElement?.id;
   app.className = bare ? 'bare' : '';
-  app.innerHTML = (storeOK ? '' : '<div class="panel warn">הדפדפן לא מאפשר לשמור כאן נתונים. מה שתזין יימחק בסגירה.</div>') + V[v]();
+  app.innerHTML = (storeOK ? '' : `<button class="panel warn" ${act('retry')}>${svg('bell')}<span>השינוי האחרון עוד לא נשמר בטלפון. אל תסגור את האפליקציה. לחץ כאן כדי לנסות שוב.</span></button>`) + V[v]();
   $('#nav').innerHTML = bare ? '' : `<nav aria-label="ניווט ראשי"><div>${NAV.map(([k, t]) => `<a href="#${k}" ${(INSIDE[v] || v) === k ? 'aria-current="page"' : ''}>${svg(k)}${t}</a>`).join('')}</div></nav>`;
   shown = v; scrollTo(0, y); if (id && $('#' + id)) $('#' + id).focus({ preventScroll: true });
 }
 const go = v => { if (view() === v) draw(); else location.hash = v; };
-let tt; const toast = t => { const e = $('#toast'); e.textContent = t; e.className = 'on'; clearTimeout(tt); tt = setTimeout(() => e.className = '', 3200); };
+let tt; const toast = t => { const e = $('#toast'); e.textContent = t; e.className = 'on'; e.style.marginTop = (visualViewport?.offsetTop || 0) + 'px'; clearTimeout(tt); tt = setTimeout(() => e.className = '', 3200); };
 function ask(t, body, buttons) {
   return new Promise(ok => {
     dlg.innerHTML = `<div class="c"><h2 style="font-size:24px">${t}</h2><div>${body}</div>${buttons.map(([v, l, k]) => `<button class="btn ${k || 'line'}" value="${v}">${l}</button>`).join('')}</div>`;
@@ -166,10 +166,17 @@ function ask(t, body, buttons) {
     dlg.onclose = () => ok(dlg.returnValue || ''); dlg.returnValue = ''; dlg.showModal();
   });
 }
+/* A missing detail: say so next to the button that was pressed, and mark the field */
+function miss(text, sel) {
+  document.querySelectorAll('.err').forEach(e => e.remove()); document.querySelectorAll('.bad-in').forEach(e => e.classList.remove('bad-in'));
+  const p = document.createElement('div'); p.className = 'err'; p.setAttribute('role', 'alert'); p.textContent = text; app.querySelector('.end')?.prepend(p);
+  const f = sel && $(sel); if (f) { f.classList.add('bad-in'); f.focus({ preventScroll: true }); f.scrollIntoView({ block: 'center' }); }
+  toast(text);
+}
 const chan = 'BroadcastChannel' in self ? new BroadcastChannel('kupa') : null;
 async function store() {
   try { await DB.put('kv', 'db', S); storeOK = true; chan?.postMessage(1); return true; }
-  catch (e) { storeOK = false; toast('השמירה נכשלה. ייתכן שאין מקום פנוי בטלפון'); return false; }
+  catch (e) { storeOK = false; toast('השמירה נכשלה. נסה שוב מההודעה למעלה'); return false; }
 }
 if (chan) chan.onmessage = async () => { S = await DB.get('kv', 'db') || S; if (!BARE.includes(view())) draw(); };
 
@@ -186,11 +193,11 @@ async function openItem(id) {
 const hadBefore = it => { const f = it.when === 'all' ? it.from : Object.keys(it.months).filter(m => active(it, m)).sort()[0]; return !!f && f < M; };
 async function saveItem() {
   const f = F, amt = num(f.amt), name = f.name.trim(), day = Math.round(num(f.day));
-  if (!amt) return toast('חסר סכום'), $('#amt').focus();
-  if (f.rep === 'fix' && (day < 1 || day > 31)) return toast('יום בחודש הוא מספר בין 1 ל־31'), $('#day').focus();
-  if (f.rep === 'once' && !/^\d{4}-\d\d-\d\d$/.test(f.date)) return toast('חסר תאריך'), $('#date').focus();
+  if (!amt) return miss('צריך לכתוב סכום למעלה', '#amt');
+  if (f.rep === 'fix' && (day < 1 || day > 31)) return miss('יום בחודש הוא מספר בין 1 ל־31', '#day');
+  if (f.rep === 'once' && !/^\d{4}-\d\d-\d\d$/.test(f.date)) return miss('חסר תאריך', '#date');
   const months = Object.fromEntries(Object.keys(f.months).filter(m => f.months[m]).map(m => [m, 1]));
-  if (f.rep === 'fix' && f.when === 'months' && !Object.keys(months).length) return toast('סמן לפחות חודש אחד');
+  if (f.rep === 'fix' && f.when === 'months' && !Object.keys(months).length) return miss('צריך לסמן לפחות חודש אחד', '.picks.m');
   const old = f.id && S.items.find(i => i.id === f.id), n = { id: f.id || uid(), kind: f.kind, name: name || (f.kind === 'exp' && f.rep === 'once' && f.src === 'exp' ? f.cat : KINDS[f.kind]), amt, rep: f.rep };
   if (f.kind === 'exp') { n.src = f.src; if (f.rep === 'once') n.cat = f.cat; }
   if (f.kind === 'sav' && f.goal) n.goal = f.goal;
@@ -209,7 +216,7 @@ async function saveItem() {
   const alert = S.set.budget && hot(S, n.date ? n.date.slice(0, 7) : M).find(c => !before.includes(c.name));
   await done(alert && `${alert.name}: ${alert.pct > 100 ? 'עברת את התקציב' : 'הגעת ל־' + alert.pct + '% מהתקציב'}`);
 }
-async function done(msg) { const b = F?.back || 'home'; if (await store()) toast(msg || 'נשמר'); F = null; go(b); navigator.storage?.persist?.().catch(() => {}); }
+async function done(msg) { const b = F?.back || 'home'; F = null; go(b); if (await store()) toast(msg || 'נשמר'); else draw(); navigator.storage?.persist?.().catch(() => {}); }
 async function delItem() {
   const it = S.items.find(i => i.id === F.id), split = it.rep === 'fix' && hadBefore(it);
   const r = await ask('מחיקה של ' + esc(it.name), split ? 'אפשר להפסיק מהחודש הזה ולשמור את מה שהיה, או למחוק גם מהעבר.' : 'אי אפשר לבטל את המחיקה.', [...(split ? [['stop', 'להפסיק מ' + monthFull(M), '']] : []), ['all', split ? 'למחוק גם מהעבר' : 'למחוק', split ? 'line' : ''], ['', 'ביטול', 'quiet']]);
@@ -320,7 +327,7 @@ const A = {
   budget: async () => { const b = num($('#bud').value); b ? S.budgets[CAT] = b : delete S.budgets[CAT]; if (await store()) toast(b ? 'התקציב נשמר' : 'התקציב הוסר'); draw(); },
   rate: async v => { S.rates = S.rates.filter(r => r.from < M); S.rates.push({ from: M, rate: +v }); if (await store()) toast(`${v}% מ${monthFull(M)} והלאה`); draw(); },
   goal: v => { G = { kind: v, name: '', target: '', open: '' }; go('goal'); }, goaledit: v => { G = { ...S.goals.find(g => g.id === v) }; go('goal'); },
-  goalsave: async () => { const name = String(G.name).trim(), target = num(G.target); if (!name) return toast('חסר שם'), $('#gname').focus(); if (!target) return toast('חסר סכום יעד'), $('#gtarget').focus(); const n = { id: G.id || uid(), kind: G.kind, name, target, open: num(G.open) }, i = S.goals.findIndex(g => g.id === n.id); i < 0 ? S.goals.push(n) : S.goals[i] = n; if (await store()) toast('נשמר'); G = null; go(n.kind === 'fund' ? 'funds' : 'save'); },
+  goalsave: async () => { const name = String(G.name).trim(), target = num(G.target); if (!name) return miss('צריך לכתוב שם', '#gname'); if (!target) return miss('צריך לכתוב כמה רוצים לצבור', '#gtarget'); const n = { id: G.id || uid(), kind: G.kind, name, target, open: num(G.open) }, i = S.goals.findIndex(g => g.id === n.id); i < 0 ? S.goals.push(n) : S.goals[i] = n; G = null; go(n.kind === 'fund' ? 'funds' : 'save'); if (await store()) toast('נשמר'); else draw(); },
   goaldel: async () => { if (!await ask('מחיקה של ' + esc(G.name), 'היעד יימחק. ההפקדות עצמן יישארו רשומות בחודשים שלהן.', [['yes', 'למחוק', ''], ['', 'ביטול', 'quiet']])) return; const k = G.kind; S.goals = S.goals.filter(g => g.id !== G.id); G = null; if (await store()) toast('נמחק'); go(k === 'fund' ? 'funds' : 'save'); },
   set: async v => {
     if (v === 'lock') { if (!S.set.lock) { F = null; PIN = ''; return go('pin'); } S.set.lock = null; toast('הנעילה בוטלה'); }
@@ -328,14 +335,18 @@ const A = {
     else S.set[v] = !S.set[v];
     await store(); draw();
   },
+  retry: async () => { if (await store()) toast('נשמר'); draw(); },
   key, finger, backup, restore: () => $('#bfile').click(),
   forgot: async () => { if (!await ask('שכחת את הקוד?', 'כדי להיכנס צריך למחוק את כל הנתונים מהטלפון, ואחר כך אפשר לשחזר מקובץ גיבוי. בלי גיבוי הנתונים יאבדו.', [['', 'חזרה', ''], ['wipe', 'למחוק הכול', 'line']])) return; S = blank(); await DB.clear('rec').catch(() => {}); await store(); locked = false; PIN = ''; tries = 0; go('more'); draw(); },
   xlsx: () => give('kupa-' + now() + '.xlsx', book(S, cur()), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
   ics: async () => { if (await give('kupa-reminders.ics', calendar(S, new Date()), 'text/calendar')) toast('פתח את הקובץ כדי להוסיף ליומן'); },
   notify: () => notifyOn(true)
 };
-document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b.dataset.v); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b || busy) return;
+  const slow = /^(saveitem|delitem|goalsave|goaldel|restore|backup)$/.test(b.dataset.a); if (slow) busy = true;
+  Promise.resolve().then(() => A[b.dataset.a](b.dataset.v)).catch(x => toast('משהו השתבש: ' + (x && x.message || x))).finally(() => { if (slow) busy = false; }); });
 document.addEventListener('input', e => {
+  document.querySelectorAll('.err').forEach(x => x.remove()); e.target.classList.remove('bad-in');
   const t = e.target; if (t.dataset.f && F) F[t.dataset.f] = t.value; if (t.dataset.g && G) G[t.dataset.g] = t.value;
   if (t.dataset.f === 'amt') { const n = $('#note'), d = document.createElement('div'); d.innerHTML = V.add(); n.innerHTML = d.querySelector('#note').innerHTML; }
 });

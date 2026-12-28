@@ -46,6 +46,8 @@ html:not(.light) .big.bad{color:#f0a07c}
 .btn.line{background:none;color:var(--ink);border:1px solid var(--gold);box-shadow:none;font-weight:600;font-size:17px}
 .btn.quiet{background:none;box-shadow:none;color:var(--soft);font-weight:600;font-size:17px}
 .end{margin-top:auto}
+.err{padding:12px 14px;border-radius:6px;background:#7a1f12;color:#fff1dc;font-weight:600;text-align:center}
+input.bad-in,.bad-in{border-color:#f0a07c;outline:2px solid #f0a07c;outline-offset:3px;border-radius:6px}
 .seg{display:flex;gap:4px;padding:4px;background:var(--panel);border-radius:6px}
 .seg button{flex:1;min-height:48px;border-radius:4px;text-align:center;font-weight:600;padding:4px 6px;line-height:1.2}
 .seg [aria-pressed=true]{background:var(--ink);color:var(--deep)}

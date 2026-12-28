@@ -154,8 +154,20 @@ function book(S, last) {
 
 /* The phone's own storage. kv: the data; rec: receipt photos. */
 const DB = {
-  open() { return this.p ||= new Promise((ok, no) => { const r = indexedDB.open('kupa', 1); r.onupgradeneeded = () => { r.result.createObjectStore('kv'); r.result.createObjectStore('rec'); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); },
-  async run(store, mode, f) { const d = await this.open(); return new Promise((ok, no) => { const t = d.transaction(store, mode), r = f(t.objectStore(store)); t.oncomplete = () => ok(r && r.result); t.onerror = t.onabort = () => no(t.error); }); },
+  open() {
+    return this.p ||= new Promise((ok, no) => {
+      const r = indexedDB.open('kupa', 1);
+      r.onupgradeneeded = () => { r.result.createObjectStore('kv'); r.result.createObjectStore('rec'); };
+      r.onsuccess = () => { r.result.onclose = () => { this.p = null; }; ok(r.result); };
+      r.onerror = () => no(r.error);
+    });
+  },
+  async once(store, mode, f) { const d = await this.open(); return new Promise((ok, no) => { const t = d.transaction(store, mode), r = f(t.objectStore(store)); t.oncomplete = () => ok(r && r.result); t.onerror = t.onabort = () => no(t.error); }); },
+  /* Phones close or freeze the storage of an app left in the background. Then open it again and retry, and never wait forever. */
+  async run(store, mode, f) {
+    const go = () => { let k; return Promise.race([this.once(store, mode, f), new Promise((_, no) => { k = setTimeout(() => no(new Error('timeout')), 4000); })]).finally(() => clearTimeout(k)); };
+    try { return await go(); } catch (e) { this.p = null; return go(); }
+  },
   get(s, k) { return this.run(s, 'readonly', o => o.get(k)); },
   put(s, k, v) { return this.run(s, 'readwrite', o => o.put(v, k)); },
   del(s, k) { return this.run(s, 'readwrite', o => o.delete(k)); },

@@ -290,6 +290,25 @@ async function addFinger() {
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) hidden = Date.now(); else if (S.set.lock && !locked && Date.now() - hidden > 6e4) { locked = true; PIN = ''; if (dlg.open) dlg.close(''); draw(); } });
 
+/* Ask the phone's own permission question, then switch the daily check on */
+async function notifyOn(asked) {
+  const had = Notification.permission === 'granted', p = had ? 'granted' : await Notification.requestPermission();
+  if (p !== 'granted') { if (asked) toast('ההתראות חסומות בהגדרות הטלפון'); return p; }
+  const r = await navigator.serviceWorker.ready; let auto = false;
+  try { await r.periodicSync.register('remind', { minInterval: 432e5 }); auto = true; } catch (e) { }
+  if (asked || !had) { await r.showNotification('My Bank', { body: 'ההתראות פעילות', icon: 'icon-192.png', dir: 'rtl' }); toast(auto ? 'ההתראות פעילות' : 'התראות יופיעו כשהאפליקציה פתוחה. לתזכורת בטוחה הוסף ליומן'); }
+  return p;
+}
+/* The first time the installed app opens it asks by itself, once. Some phones only allow the question after a touch. */
+async function firstAsk() {
+  if (!canNotify()) return;
+  if (Notification.permission === 'granted') return notifyOn(false).catch(() => {});
+  if (Notification.permission !== 'default' || !matchMedia('(display-mode: standalone)').matches) return;
+  const KEY = 'kupa-asked'; try { if (localStorage.getItem(KEY)) return; } catch (e) { }
+  const ask1 = async () => { const p = await notifyOn(false).catch(() => 'default'); if (p !== 'default') try { localStorage.setItem(KEY, '1'); } catch (e) { } return p; };
+  if (await ask1() === 'default') document.addEventListener('click', () => { try { localStorage.setItem(KEY, '1'); } catch (e) { } ask1(); }, { once: true });
+}
+
 /* ---------- what each button does ---------- */
 const A = {
   go: v => { F = null; go(v); },
@@ -313,13 +332,7 @@ const A = {
   forgot: async () => { if (!await ask('שכחת את הקוד?', 'כדי להיכנס צריך למחוק את כל הנתונים מהטלפון, ואחר כך אפשר לשחזר מקובץ גיבוי. בלי גיבוי הנתונים יאבדו.', [['', 'חזרה', ''], ['wipe', 'למחוק הכול', 'line']])) return; S = blank(); await DB.clear('rec').catch(() => {}); await store(); locked = false; PIN = ''; tries = 0; go('more'); draw(); },
   xlsx: () => give('kupa-' + now() + '.xlsx', book(S, cur()), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
   ics: async () => { if (await give('kupa-reminders.ics', calendar(S, new Date()), 'text/calendar')) toast('פתח את הקובץ כדי להוסיף ליומן'); },
-  notify: async () => {
-    if (await Notification.requestPermission() !== 'granted') return toast('ההתראות חסומות בהגדרות הטלפון');
-    const r = await navigator.serviceWorker.ready; let auto = false;
-    try { await r.periodicSync.register('remind', { minInterval: 432e5 }); auto = true; } catch (e) { }
-    await r.showNotification('My Bank', { body: 'ההתראות פעילות', icon: 'icon-192.png', dir: 'rtl' });
-    toast(auto ? 'ההתראות פעילות' : 'התראות יופיעו כשהאפליקציה פתוחה. לתזכורת בטוחה הוסף ליומן');
-  }
+  notify: () => notifyOn(true)
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b.dataset.v); });
 document.addEventListener('input', e => {
@@ -344,7 +357,10 @@ addEventListener('hashchange', () => { if (view() !== 'add' && view() !== 'pin')
   window.claude?.hot?.ready ? claude.hot.ready(boot) : boot(window.claude?.hot?.data);
   if (window.claude?.use) claude.use('downloads').then(d => saver = d);
   else if ('serviceWorker' in navigator && top === self && /^http/.test(location.protocol)) {
+    const old = navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (old && !F && !G && !PIN) location.reload(); });
     navigator.serviceWorker.register('sw.js').catch(() => {});
+    firstAsk();
     if ('Notification' in self && Notification.permission === 'granted') navigator.serviceWorker.ready.then(async r => { const sent = await DB.get('kv', 'sent') || {}; for (const n of reminders(S, new Date())) if (!sent[n.key]) { await r.showNotification('My Bank', { body: n.text, tag: n.key, icon: 'icon-192.png', dir: 'rtl' }); sent[n.key] = Date.now(); } await DB.put('kv', 'sent', sent); });
   }
 })();

@@ -7,7 +7,7 @@ const CATS = ['אוכל', 'דלק ותחבורה', 'בית', 'ביגוד', 'יל
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const addM = (m, n) => { const [y, k] = m.split('-').map(Number), t = y * 12 + k - 1 + n; return Math.floor(t / 12) + '-' + pad(t % 12 + 1); };
-const monthName = m => MONTHS[+m.slice(5) - 1];
+const monthName = m => MONTHS[+m.slice(5, 7) - 1];
 const monthFull = m => monthName(m) + ' ' + m.slice(0, 4);
 const daysIn = m => new Date(+m.slice(0, 4), +m.slice(5), 0).getDate();
 const round = v => Math.round(v * 100) / 100;

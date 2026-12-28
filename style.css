@@ -80,7 +80,7 @@ nav a[aria-current]{color:var(--gold);font-weight:700}
 dialog{border:1px solid var(--gold);border-radius:8px;background:var(--deep);color:var(--ink);width:min(420px,calc(100vw - 40px));padding:22px;box-shadow:0 20px 60px #000a}
 dialog::backdrop{background:#120803b0}
 dialog form,dialog .c{display:flex;flex-direction:column;gap:14px}
-#toast{position:fixed;top:calc(14px + env(safe-area-inset-top));inset-inline:20px;max-width:440px;margin:auto;padding:14px 18px;border-radius:6px;background:var(--deep);border:1px solid var(--gold);box-shadow:0 10px 30px #0008;color:var(--gold);font-weight:600;text-align:center;opacity:0;visibility:hidden;transform:translateY(-10px);transition:opacity .25s,transform .25s;z-index:9;pointer-events:none}
+#toast{position:fixed;top:calc(92px + env(safe-area-inset-top));inset-inline:20px;max-width:440px;margin:auto;padding:14px 18px;border-radius:6px;background:var(--deep);border:1px solid var(--gold);box-shadow:0 10px 30px #0008;color:var(--gold);font-weight:600;text-align:center;opacity:0;visibility:hidden;transform:translateY(-10px);transition:opacity .25s,transform .25s;z-index:9;pointer-events:none}
 #toast.on{opacity:1;transform:none;visibility:visible}
 .lock{align-items:center;padding-top:9vh!important}
 .lock img{width:92px;height:92px;border-radius:22px;box-shadow:0 10px 26px #0007}
@@ -88,4 +88,12 @@ dialog form,dialog .c{display:flex;flex-direction:column;gap:14px}
 .keys{direction:ltr;display:grid;grid-template-columns:repeat(3,72px);gap:14px 28px}
 .keys button{height:72px;border:1px solid var(--edge);border-radius:50%;font:30px Frank,serif;display:grid;place-items:center}
 .keys button.x{border:0}.keys button:active{background:var(--panel)}
+#bless{position:sticky;top:0;z-index:4;padding:calc(9px + env(safe-area-inset-top)) 16px 10px;background:linear-gradient(#24130bd9,#24130bd9),url(wood.jpg) center/cover;border-bottom:1px solid var(--gold);box-shadow:0 3px 0 var(--deep),0 4px 0 var(--edge),0 10px 20px #0006;text-align:center}
+.light #bless{background:var(--deep)}
+#bless p{margin:0 auto;max-width:480px;font-family:Frank,"David Libre",serif;line-height:1.25;color:var(--ink)}
+#bless span{display:block;font-size:clamp(14px,4.2vw,17px)}
+#bless b{display:flex;align-items:center;justify-content:center;gap:12px;font-size:clamp(20px,6vw,24px)}
+#bless b{background:var(--foil);-webkit-background-clip:text;background-clip:text;color:transparent}
+#bless b::before,#bless b::after{content:"";width:34px;height:7px;background:linear-gradient(var(--gold),var(--gold)) center/100% 1px no-repeat,radial-gradient(circle,var(--gold) 0 3px,#0000 3.5px) center/7px 7px no-repeat}
+#app{min-height:calc(100dvh - 76px)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

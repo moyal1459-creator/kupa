@@ -1,0 +1,21 @@
+plugins { id "com.android.application" }
+android {
+    namespace "app.kupa.mybank"
+    compileSdk 35
+    defaultConfig {
+        applicationId "app.kupa.mybank"
+        minSdk 26
+        targetSdk 35
+        versionCode 1      // must grow with every new APK
+        versionName "1.0"
+    }
+    buildFeatures { buildConfig true }
+    // A key for installing straight from GitHub, so a new APK installs over the old one.
+    // It is public: never use it for a store. Google Play needs a private key of its own.
+    signingConfigs { direct { storeFile file("direct.keystore"); storePassword "direct-install"; keyAlias "direct"; keyPassword "direct-install" } }
+    buildTypes {
+        debug { signingConfig signingConfigs.direct }
+        release { minifyEnabled false; signingConfig signingConfigs.direct }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}

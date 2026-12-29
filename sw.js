@@ -1,7 +1,7 @@
 /* Keeps the app on the phone so it opens without internet, and checks the reminders about once a day.
    Raise the number with every change. */
 importScripts('core.js');
-const C = 'kupa-v7', F = ['./', 'index.html', 'style.css', 'core.js', 'app.js', 'wood.jpg', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'fonts/frank.woff', 'fonts/frank-b.woff'];
+const C = 'kupa-v8', F = ['./', 'index.html', 'style.css', 'core.js', 'app.js', 'wood.jpg', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'fonts/frank.woff', 'fonts/frank-b.woff'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(F.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('kupa-') && n !== C).map(n => caches.delete(n)))).then(() => clients.claim())));
 self.addEventListener('fetch', e => {

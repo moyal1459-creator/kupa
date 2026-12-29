@@ -8,6 +8,12 @@ const now = () => ymd(new Date()), cur = () => now().slice(0, 7);
 
 let S = blank(), M = cur(), F = null, G = null, CAT = null, PIN = '', locked = false, tries = 0, waitTill = 0, storeOK = true, saver = null, hidden = 0, half = true, busy = false;
 
+/* Inside the Android app the phone answers here: reminders on time, fingerprint, saving files */
+const PH = window.Phone || null, asked = {};
+window.phoneBack = (what, value) => { const f = asked[what]; delete asked[what]; if (f) f(value); };
+const phone = (what, start) => new Promise(ok => { asked[what]?.(false); asked[what] = ok; start(); });
+const plan = () => { if (PH) PH.schedule(JSON.stringify(upcoming(S, new Date()))); };
+
 /* ---------- pieces ---------- */
 const P = {
   next: 'M15 5l-7 7 7 7', prev: 'M9 5l7 7-7 7', x: 'M6 6l12 12M18 6L6 18', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', inc: 'M12 4v11M7 10l5 5 5-5M5 20h14', exp: 'M12 15V4M7 9l5-5 5 5M5 20h14',
@@ -121,7 +127,7 @@ const V = {
     const s = S.set, sw = (k, t, on = s[k]) => `<div class="row"><span>${t}</span><button class="sw" role="switch" aria-checked="${!!on}" aria-label="${t}" ${act('set', k)}><i></i></button></div>`;
     const lnk = (g, t, d) => `<button class="panel row" style="width:100%" ${act('go', g)}><span class="t"><span style="display:block">${t}</span><span class="soft small">${d}</span></span>${svg('next', 20)}</button>`;
     return `<h1 style="font-size:31px">עוד</h1><div style="display:grid;gap:8px">${lnk('sum', 'סיכומים וגרפים', 'השוואה בין חודשים וייצוא לאקסל')}${lnk('funds', 'קופות לחגים ולאירועים', 'פסח, בר מצווה ועוד')}</div>` +
-      `<section>${head('תזכורות והתראות')}<div class="list">${sw('bills', 'חשבונות, יומיים לפני')}${sw('maaser', 'מעשרות, בסוף החודש')}${sw('dep', 'הפקדות לחיסכון ולהשקעות')}${sw('budget', 'כשמגיעים ל־90% מתקציב')}</div><div style="display:grid;gap:10px;padding-top:12px">${canNotify() ? `<button class="btn line" ${act('notify')}>הפעלת התראות בטלפון</button>` : ''}<button class="btn line" ${act('ics')}>הוספת התאריכים ליומן</button><div class="soft small">היומן הוא הדרך הבטוחה לקבל תזכורת בזמן. הסכומים לא נכנסים אליו.</div></div></section>` +
+      `<section>${head('תזכורות והתראות')}<div class="list">${sw('bills', 'חשבונות, יומיים לפני')}${sw('maaser', 'מעשרות, בסוף החודש')}${sw('dep', 'הפקדות לחיסכון ולהשקעות')}${sw('budget', 'כשמגיעים ל־90% מתקציב')}</div><div style="display:grid;gap:10px;padding-top:12px">${canNotify() ? `<button class="btn line" ${act('notify')}>הפעלת התראות בטלפון</button>` : ''}<button class="btn line" ${act('ics')}>הוספת התאריכים ליומן</button><div class="soft small">${PH ? 'התזכורות מגיעות בבוקר, גם כשהאפליקציה סגורה. אפשר להוסיף אותן גם ליומן, בלי הסכומים.' : 'היומן הוא הדרך הבטוחה לקבל תזכורת בזמן. הסכומים לא נכנסים אליו.'}</div></div></section>` +
       `<section>${head('פרטיות ומראה')}<div class="list">${sw('lock', 'נעילה בקוד', s.lock)}${s.lock && canFinger() ? sw('finger', 'כניסה בטביעת אצבע', s.lock.cred) : ''}${sw('light', 'מצב בהיר')}</div></section>` +
       `<section>${head('גיבוי')}<div style="display:grid;gap:10px;padding-top:12px"><div class="soft small">${S.backup ? 'הגיבוי האחרון: ' + S.backup.split('-').reverse().join('/') : 'עוד לא נשמר גיבוי.'} הנתונים נמצאים רק במכשיר הזה, ובלי גיבוי הם יאבדו אם המכשיר יאבד. קובץ הגיבוי לא נעול, אז כדאי לשמור אותו במקום פרטי.</div><div class="two"><button class="btn line" ${act('backup')}>שמירת גיבוי</button><button class="btn line" ${act('restore')}>שחזור מגיבוי</button></div><input type="file" id="bfile" accept=".json,application/json" hidden></div></section>`;
   },
@@ -178,7 +184,7 @@ function miss(text, sel) {
 }
 const chan = 'BroadcastChannel' in self ? new BroadcastChannel('kupa') : null;
 async function store() {
-  try { await DB.put('kv', 'db', S); storeOK = true; chan?.postMessage(1); return true; }
+  try { await DB.put('kv', 'db', S); storeOK = true; chan?.postMessage(1); plan(); return true; }
   catch (e) { storeOK = false; toast('השמירה נכשלה. נסה שוב מההודעה למעלה'); return false; }
 }
 if (chan) chan.onmessage = async () => { S = await DB.get('kv', 'db') || S; if (!BARE.includes(view())) draw(); };
@@ -241,6 +247,11 @@ function shrink(file) {
 /* ---------- files ---------- */
 async function give(filename, data, type) {
   const blob = new Blob([data], { type });
+  if (PH) {
+    const url = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
+    const saved = await phone('save', () => PH.save(filename, type, url.slice(url.indexOf(',') + 1)));
+    if (!saved) toast('הקובץ לא נשמר'); return saved;
+  }
   if (window.claude?.use) {
     saver ||= await claude.use('downloads');
     if (!saver) { toast('אי אפשר לשמור קבצים מכאן'); return false; }
@@ -283,8 +294,8 @@ async function restore(file) {
 
 /* ---------- lock ---------- */
 const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))), un64 = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
-const canFinger = () => top === self && isSecureContext && !!self.PublicKeyCredential;
-const canNotify = () => top === self && 'Notification' in self && 'serviceWorker' in navigator;
+const canFinger = () => PH ? PH.hasFinger() : top === self && isSecureContext && !!self.PublicKeyCredential;
+const canNotify = () => PH ? true : top === self && 'Notification' in self && 'serviceWorker' in navigator;
 async function hash(pin, salt) { const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']); return b64(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 200000, hash: 'SHA-256' }, k, 256)); }
 async function key(k) {
   if (locked && Date.now() < waitTill) return;
@@ -300,9 +311,11 @@ async function key(k) {
   PIN = ''; draw();
 }
 async function finger() {
+  if (PH) { if (await phone('finger', () => PH.finger())) { locked = false; tries = 0; PIN = ''; draw(); } return; }
   try { await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id: un64(S.set.lock.cred) }], userVerification: 'required', timeout: 6e4 } }); locked = false; tries = 0; PIN = ''; draw(); } catch (e) { toast('לא זוהתה טביעת אצבע. אפשר להקיש קוד'); }
 }
 async function addFinger() {
+  if (PH) { if (await phone('finger', () => PH.finger())) { S.set.lock.cred = 'phone'; await store(); toast('טביעת האצבע הופעלה'); } else toast('טביעת האצבע לא אושרה'); return draw(); }
   try { const c = await navigator.credentials.create({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: 'My Bank' }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'kupa', displayName: 'My Bank' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' } } }); S.set.lock.cred = b64(c.rawId); await store(); toast('טביעת האצבע הופעלה'); } catch (e) { toast('הטלפון לא אישר טביעת אצבע'); }
   draw();
 }
@@ -310,6 +323,12 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) hidde
 
 /* Ask the phone's own permission question, then switch the daily check on */
 async function notifyOn(asked) {
+  if (PH) {
+    const had = PH.canNotify(), on = had || await phone('notify', () => PH.askNotify());
+    if (on) { plan(); if (asked || !had) { PH.notifyNow('hello', 'ההתראות פעילות'); toast('ההתראות פעילות'); } }
+    else if (asked) toast('ההתראות חסומות. אפשר להפעיל אותן בהגדרות הטלפון, תחת MB');
+    return on ? 'granted' : 'denied';
+  }
   const had = Notification.permission === 'granted', p = had ? 'granted' : await Notification.requestPermission();
   if (p !== 'granted') { if (asked) toast('ההתראות חסומות בהגדרות הטלפון'); return p; }
   const r = await navigator.serviceWorker.ready; let auto = false;
@@ -320,6 +339,7 @@ async function notifyOn(asked) {
 /* The first time the installed app opens it asks by itself, once. Some phones only allow the question after a touch. */
 async function firstAsk() {
   if (!canNotify()) return;
+  if (PH) { let was; try { was = localStorage.getItem('kupa-asked'); localStorage.setItem('kupa-asked', '1'); } catch (e) { } return was ? plan() : notifyOn(false); }
   if (Notification.permission === 'granted') return notifyOn(false).catch(() => {});
   if (Notification.permission !== 'default' || !matchMedia('(display-mode: standalone)').matches) return;
   const KEY = 'kupa-asked'; try { if (localStorage.getItem(KEY)) return; } catch (e) { }

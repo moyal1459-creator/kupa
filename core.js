@@ -95,7 +95,18 @@ function reminders(S, now) {
     if (S.set.dep && (it.kind === 'sav' || it.kind === 'inv') && d === today) out.push({ key: it.id + d, text: 'היום מפקידים: ' + it.name });
   }
   if (S.set.maaser && +today.slice(8) >= daysIn(m) - 1 && month(S, m).left > 0) out.push({ key: 'maaser' + m, text: 'סוף החודש: נשאר מעשר לתת' });
-  if (S.set.budget) for (const c of hot(S, m)) out.push({ key: 'b' + c.name + m, text: c.name + ': הגעת ל־' + c.pct + '% מהתקציב' });
+  if (S.set.budget) for (const c of hot(S, m)) out.push({ key: 'b' + c.name + m, budget: true, text: c.name + ': הגעת ל־' + c.pct + '% מהתקציב' });
+  return out;
+}
+
+/* The reminders of the coming days, each at nine in the morning, for the phone app to show by itself */
+function upcoming(S, now, days = 45) {
+  const out = [], seen = new Set();
+  for (let i = 0; i <= days; i++) {
+    const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, 9);
+    if (at <= now) continue;
+    for (const r of reminders(S, at)) if (!r.budget && !seen.has(r.key)) { seen.add(r.key); out.push({ at: +at, key: r.key, text: r.text }); }
+  }
   return out;
 }
 
@@ -190,4 +201,4 @@ const DB = {
   clear(s) { return this.run(s, 'readwrite', o => o.clear()); },
   async all(s) { const k = await this.run(s, 'readonly', o => o.getAllKeys()), v = await this.run(s, 'readonly', o => o.getAll()); return Object.fromEntries(k.map((n, i) => [n, v[i]])); }
 };
-if (typeof module !== 'undefined') module.exports = { blank, active, occ, month, goalSum, invSum, cats, hot, reminders, calendar, book, addM, firstMonth };
+if (typeof module !== 'undefined') module.exports = { blank, active, occ, month, goalSum, invSum, cats, hot, reminders, upcoming, calendar, book, addM, firstMonth };

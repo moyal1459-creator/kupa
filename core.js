@@ -15,7 +15,7 @@ const total = l => round(l.reduce((s, x) => s + x.amt, 0));
 
 function blank() {
   return { v: 1, items: [], goals: [], budgets: {}, rates: [{ from: '0000-00', rate: 10 }],
-    set: { bills: true, maaser: true, dep: true, budget: true, light: false, lock: null }, sent: {}, backup: null };
+    set: { bills: true, maaser: true, dep: true, budget: true, keep: true, light: false, lock: null }, sent: {}, backup: null };
 }
 
 const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
@@ -96,8 +96,17 @@ function reminders(S, now) {
   }
   if (S.set.maaser && +today.slice(8) >= daysIn(m) - 1 && month(S, m).left > 0) out.push({ key: 'maaser' + m, text: 'סוף החודש: נשאר מעשר לתת' });
   if (S.set.budget) for (const c of hot(S, m)) out.push({ key: 'b' + c.name + m, budget: true, text: c.name + ': הגעת ל־' + c.pct + '% מהתקציב' });
+  const late = backupLate(S, today);
+  if (late) out.push({ key: 'keep' + late, backup: true, text: 'עבר חודש בלי גיבוי' });
   return out;
 }
+/* Once 30 days have passed since the last backup, and again every 30 days after that */
+function backupLate(S, today) {
+  const from = S.backup || S.born; if (!S.set.keep || !from || !S.items.length) return 0;
+  return Math.max(0, Math.floor(Math.round((Date.parse(today) - Date.parse(from)) / 864e5) / 30));
+}
+/* Which payment falls in month m */
+const payNo = (it, m) => { const [a, b] = [it.pay.first, m].map(k => { const [y, n] = k.split('-').map(Number); return y * 12 + n; }); return b - a + 1; };
 
 /* The reminders of the coming days, each at nine in the morning, for the phone app to show by itself */
 function upcoming(S, now, days = 45) {
@@ -173,7 +182,7 @@ function book(S, last) {
   for (const it of S.items) if (it.rep === 'once' && it.date.slice(0, 7) > last) last = it.date.slice(0, 7);
   for (let m = f; m <= last; m = addM(m, 1)) {
     const t = month(S, m);
-    for (const i of t.list) for (const day of i.rep === 'week' ? weekDates(i, m) : [dateIn(i, m)]) a.push([day.split('-').reverse().join('/'), KINDS[i.kind], i.name, i.each || i.amt, i.rep === 'fix' ? 'קבועה' : i.rep === 'week' ? 'שבועית' : 'משתנה', i.kind === 'exp' && i.rep === 'once' ? i.cat || 'אחר' : '', i.kind === 'exp' ? name(i.src) : '', S.goals.find(g => g.id === i.goal)?.name || '']);
+    for (const i of t.list) for (const day of i.rep === 'week' ? weekDates(i, m) : [dateIn(i, m)]) a.push([day.split('-').reverse().join('/'), KINDS[i.kind], i.name, i.each || i.amt, i.pay ? 'תשלום ' + payNo(i, m) + ' מתוך ' + i.pay.n : i.rep === 'fix' ? 'קבועה' : i.rep === 'week' ? 'שבועית' : 'משתנה', i.kind === 'exp' && i.rep === 'once' ? i.cat || 'אחר' : '', i.kind === 'exp' ? name(i.src) : '', S.goals.find(g => g.id === i.goal)?.name || '']);
     b.push([monthFull(m), t.inc, t.exp, t.due, round(t.given - t.gift), t.left, t.gift, t.sav, t.inv, t.free]);
   }
   return xlsx([{ name: 'תנועות', rows: a }, { name: 'סיכום חודשי', rows: b }]);

@@ -29,6 +29,7 @@ html:not(.light) .big.bad{color:#f0a07c}
 .ingot i{flex:var(--v) 1 0;transition:flex-grow .6s cubic-bezier(.2,.8,.2,1)}
 .ingot::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#fff5,#fff0 34%,#0000 66%,#0004);pointer-events:none}
 .ingot.empty{border:1px dashed var(--edge);box-shadow:none}.ingot.empty::after{display:none}
+.slim{align-self:flex-start;min-height:44px;margin:-12px 0;display:flex;align-items:center}.slim span{display:flex;align-items:center;gap:6px;height:30px;padding:0 12px;border:1px solid var(--edge);border-radius:15px;background:var(--panel);font-size:14px;color:var(--soft)}.slim b{color:var(--gold)}
 .tophero{position:relative}.mini{position:absolute;inset-inline-end:0;top:-10px;min-height:44px;display:flex;align-items:center;z-index:1}.mini span{display:flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--edge);border-radius:16px;font-size:14px;color:var(--soft);background:var(--panel)}
 .search{display:block;position:relative}.search svg{position:absolute;inset-inline-start:16px;top:12px;color:var(--gold)}.search input{padding-inline-start:50px;border-color:var(--gold);height:46px;border-radius:23px;font-size:17px}
 .kinds{display:flex;gap:8px;overflow-x:auto;margin-inline:-22px;padding:2px 22px;scrollbar-width:none}.kinds button{flex:none;min-height:44px;padding:0 16px;border:1px solid var(--edge);border-radius:22px;font-weight:600}.kinds [aria-pressed=true]{background:var(--metal);color:#2e1a0f;border-color:var(--gold)}

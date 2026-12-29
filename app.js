@@ -57,7 +57,6 @@ const V = {
       (parts.length ? `<div class="ingot" role="img" aria-label="${parts.map(p => names[p[0]] + ' ' + pct(p[1]) + ' אחוז').join(', ')}">${parts.map(([c, v]) => `<i style="--v:${v};background:${c === 'gold' ? 'var(--free)' : `var(--${c})`}"></i>`).join('')}</div>`
         : `<div class="ingot empty"></div><p class="soft" style="margin:0">הפס יתמלא ויראה לאן הולך הכסף אחרי שתוסיף את ההכנסה הראשונה.</p>`) +
       list.map(r => r.backup ? `<button class="slim" ${act('backup')}><span>${svg('bell', 15)}עבר חודש בלי גיבוי<b>לגיבוי</b></span></button>` : `<div class="panel warn">${svg('bell')}<span>${esc(r.text)}</span></div>`).join('') +
-      `<section aria-label="הוספה מהירה"><div class="soft small" style="padding-bottom:8px">הוספה מהירה</div><div class="kinds">${quick().map((q, i) => `<button ${act('quick', i)}>${esc(q.name)}</button>`).join('')}</div></section>` +
       `<div class="list">${line('exp', 'exp', 'הוצאות', t.exp)}${line('maaser', 'maaser', 'מעשרות', t.due)}${t.gift ? line('maaser', 'gift', 'תרומות', t.gift) : ''}${line('save', 'sav', 'חסכונות', t.sav)}${line('save', 'inv', 'השקעות', t.inv)}</div>
       <div class="panel duo"><button ${act('go', 'inc')}><span class="soft small">הכנסות קבועות</span><span class="n">${money(total(t.list.filter(i => i.kind === 'inc' && i.rep === 'fix')))}</span></button><button ${act('go', 'inc')}><span class="soft small">הכנסות משתנות</span><span class="n">${money(total(t.list.filter(i => i.kind === 'inc' && i.rep === 'once')))}</span></button></div>` + addBtn('הוספת תנועה', S.items.length ? 'exp' : 'inc');
   },
@@ -220,27 +219,6 @@ async function store() {
   catch (e) { storeOK = false; toast('השמירה נכשלה. נסה שוב מההודעה למעלה'); return false; }
 }
 if (chan) chan.onmessage = async () => { S = await DB.get('kv', 'db') || S; if (!BARE.includes(view())) draw(); };
-
-/* ---------- quick adding ---------- */
-/* The names bought most in the last three months come first; until there are some, the usual ones */
-function quick() {
-  const since = ymd(new Date(Date.now() - 92 * 864e5)), by = new Map();
-  for (const i of S.items) if (i.rep === 'once' && isSpend(i) && i.date >= since) { const q = by.get(i.name) || { name: i.name, cat: i.cat || 'אחר', n: 0, last: '' }; q.n++; if (i.date > q.last) { q.last = i.date; q.cat = i.cat || 'אחר'; } by.set(i.name, q); }
-  const l = [...by.values()].filter(q => q.n > 1).sort((a, b) => b.n - a.n || (a.last < b.last ? 1 : -1)).slice(0, 6);
-  for (const q of [{ name: 'סופר', cat: 'אוכל' }, { name: 'דלק', cat: 'דלק ותחבורה' }, { name: 'בית מרקחת', cat: 'בריאות' }]) if (l.length < 6 && !l.some(x => x.name === q.name)) l.push(q);
-  return l;
-}
-async function quickAdd(q) {
-  dlg.innerHTML = `<form class="c" method="dialog"><h2 style="font-size:26px">${esc(q.name)}</h2><div class="soft small">${esc(q.cat)}, היום</div><label for="qa">סכום בשקלים<input class="sum" id="qa" inputmode="decimal" autocomplete="off" placeholder="0"></label><button class="btn" value="ok">שמירה</button><button class="btn line" value="more">עוד פרטים</button><button class="btn quiet" value="" formnovalidate>ביטול</button></form>`;
-  dlg.onclick = null; dlg.returnValue = '';
-  const r = await new Promise(ok => {
-    dlg.querySelector('form').onsubmit = e => { if (e.submitter?.value === 'ok' && !num($('#qa').value)) { e.preventDefault(); $('#qa').classList.add('bad-in'); $('#qa').focus(); toast('צריך לכתוב סכום'); } };
-    dlg.onclose = () => ok(dlg.returnValue); dlg.showModal(); $('#qa').focus();
-  });
-  if (!r) return;
-  M = cur(); F = { ...fresh('exp'), name: q.name, cat: q.cat, amt: $('#qa').value, back: 'home' };
-  return r === 'ok' ? saveItem() : go('add');
-}
 
 /* ---------- adding and editing ---------- */
 function fresh(k) {
@@ -411,7 +389,7 @@ const A = {
   found: v => { M = near(S.items.find(i => i.id === v)); return openItem(v); },
   m: v => { M = +v ? addM(M, +v) : cur(); draw(); }, pick: v => { M = v; draw(); }, half: v => { half = !!+v; draw(); },
   add: v => { F = fresh(v); go('add'); }, edit: openItem, cat: v => { CAT = v; go('cat'); },
-  quick: v => quickAdd(quick()[v]), wd: v => { F.week = +v; draw(); },
+  wd: v => { F.week = +v; draw(); },
   kind: v => { F.kind = v; if ((v !== 'maaser' && F.rep === 'week') || (v !== 'exp' && F.rep === 'pay')) F.rep = 'once'; F.fund = false; F.goal = ''; draw(); }, rep: v => { F.rep = v; draw(); }, when: v => { F.when = v; draw(); },
   src: v => { F.src = v === 'goal' ? S.goals[0].id : v; draw(); }, pickcat: v => { F.cat = v; draw(); }, y: v => { F.year += +v; draw(); }, pm: v => { F.months[v] = !F.months[v]; draw(); },
   photo: () => $('#file').click(), unphoto: () => { F.photo = null; draw(); }, saveitem: saveItem, delitem: delItem,

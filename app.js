@@ -6,7 +6,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const num = t => { const v = parseFloat(String(t).replace(/[^\d.]/g, '')); return isFinite(v) ? round(v) : 0; };
 const now = () => ymd(new Date()), cur = () => now().slice(0, 7);
 
-let S = blank(), M = cur(), F = null, G = null, CAT = null, PIN = '', locked = false, tries = 0, waitTill = 0, storeOK = true, saver = null, hidden = 0, half = true, busy = false;
+let S = blank(), M = cur(), F = null, G = null, CAT = null, PIN = '', locked = false, tries = 0, waitTill = 0, storeOK = true, saver = null, hidden = 0, half = true, Q = { text: '', kind: '' }, busy = false;
 
 /* Inside the Android app the phone answers here: reminders on time, fingerprint, saving files */
 const PH = window.Phone || null, asked = {};
@@ -17,7 +17,7 @@ const plan = () => { if (PH) PH.schedule(JSON.stringify(upcoming(S, new Date()))
 /* ---------- pieces ---------- */
 const P = {
   next: 'M15 5l-7 7 7 7', prev: 'M9 5l7 7-7 7', x: 'M6 6l12 12M18 6L6 18', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', inc: 'M12 4v11M7 10l5 5 5-5M5 20h14', exp: 'M12 15V4M7 9l5-5 5 5M5 20h14',
-  maaser: 'M12 20S4 15 4 9.500A4 4 0 0 1 12 8a4 4 0 0 1 8 1.500C20 15 12 20 12 20z', save: 'M5 20v-6M12 20V9M19 20V4', more: 'M4 7h16M4 12h16M4 17h16', cam: 'M4 8h4l1.500-2.500h5L16 8h4v11H4zM12 16.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7z',
+  maaser: 'M12 20S4 15 4 9.500A4 4 0 0 1 12 8a4 4 0 0 1 8 1.500C20 15 12 20 12 20z', save: 'M5 20v-6M12 20V9M19 20V4', find: 'M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.500 15.500L20 20', more: 'M4 7h16M4 12h16M4 17h16', cam: 'M4 8h4l1.500-2.500h5L16 8h4v11H4zM12 16.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7z',
   bell: 'M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10 21h4', del: 'M9 5h12v14H9l-6-7zM12 9.500l5 5M17 9.500l-5 5', finger: 'M7 19c1-2 1.500-4 1.500-7a3.500 3.500 0 0 1 7 0c0 3-.3 5.500-1.300 8M12 12c0 4-.6 6.500-2 9M5 15c.5-1 .5-2 .5-3a6.500 6.500 0 0 1 13 0c0 2 0 4-.5 6'
 };
 const svg = (n, s = 22) => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24"><path d="${P[n]}"/></svg>`;
@@ -52,7 +52,7 @@ const V = {
     const t = month(S, M), over = t.exp + t.due + t.gift + t.sav + t.inv, parts = [['exp', t.exp], ['maaser', t.due], ['gift', t.gift], ['sav', t.sav], ['inv', t.inv], ['gold', Math.max(0, t.free)]].filter(p => p[1] > 0), pct = v => Math.round(v / (over + Math.max(0, t.free)) * 100);
     const names = { exp: 'הוצאות', maaser: 'מעשרות', gift: 'תרומות', sav: 'חסכונות', inv: 'השקעות', gold: 'פנוי' }, line = (go, c, n, v) => `<button class="row item" ${act('go', go)}><span class="chip" style="background:var(--${c})"></span><span class="t" style="font-size:18px">${n}</span><span class="n" style="font-size:23px">${money(v)}</span></button>`;
     const list = M === cur() ? reminders(S, new Date()) : [];
-    return months() + hero(t.free < 0 ? 'החודש יצא יותר ממה שנכנס' : 'נשאר לך פנוי החודש', t.free, `מתוך ${money(t.inc)} שנכנסו`, 0) +
+    return months() + `<div class="tophero"><button class="mini" ${act('find')}><span>${svg('find', 16)}חיפוש</span></button>` + hero(t.free < 0 ? 'החודש יצא יותר ממה שנכנס' : 'נשאר לך פנוי החודש', t.free, `מתוך ${money(t.inc)} שנכנסו`, 0) + '</div>' +
       (parts.length ? `<div class="ingot" role="img" aria-label="${parts.map(p => names[p[0]] + ' ' + pct(p[1]) + ' אחוז').join(', ')}">${parts.map(([c, v]) => `<i style="--v:${v};background:${c === 'gold' ? 'var(--free)' : `var(--${c})`}"></i>`).join('')}</div>`
         : `<div class="ingot empty"></div><p class="soft" style="margin:0">הפס יתמלא ויראה לאן הולך הכסף אחרי שתוסיף את ההכנסה הראשונה.</p>`) +
       list.map(r => `<div class="panel warn">${svg('bell')}<span>${esc(r.text)}</span></div>`).join('') +
@@ -94,6 +94,10 @@ const V = {
     return title('קופות לחגים ולאירועים', 'more') + `<div class="hero"><div class="n big mid">${money(s)}</div><div class="soft">נצבר בכל הקופות</div></div>` +
       (g.map(x => { const v = goalSum(S, x, M), l = round(x.target - v); return `<button class="panel" style="display:flex;flex-direction:column;gap:10px;width:100%" ${act('goaledit', x.id)}><span class="row" style="width:100%"><span class="n" style="font-size:23px;white-space:normal">${esc(x.name)}</span><span class="n" style="font-size:22px;color:var(--gold)">${money(v)}</span></span>${track(v / x.target * 100, 'var(--gold)').replace('class="track', 'style="width:100%" class="track')}<span class="row soft small" style="width:100%"><span>יעד ${money(x.target)}</span><span>${l > 0 ? 'נשארו ' + money(l) : 'היעד הושג'}</span></span></button>`; }).join('') || '<p class="soft" style="margin:0">פותחים קופה לפסח, לבר מצווה או לכל אירוע, ומפקידים אליה מעט בכל חודש. כשמגיע הזמן, רושמים את ההוצאות כיורדות מהקופה והן לא מכבידות על החודש.</p>') +
       `<div class="end" style="display:grid;gap:12px">${g.length ? `<button class="btn" ${act('add', 'fund')}>הפקדה לקופה</button>` : ''}<button class="btn ${g.length ? 'line' : ''}" ${act('goal', 'fund')}>פתיחת קופה</button></div>`;
+  },
+  find() {
+    return title('חיפוש', 'home') + `<label class="search">${svg('find')}<input id="q" type="search" enterkeyhint="search" autocomplete="off" aria-label="חיפוש" placeholder="שם, סוג או סכום" value="${esc(Q.text)}"></label>` +
+      `<div class="kinds" role="group" aria-label="סוג">${[['', 'הכול'], ['inc', 'הכנסות'], ['exp', 'הוצאות'], ['maaser', 'מעשרות'], ['sav', 'חסכונות'], ['inv', 'השקעות']].map(([k, t]) => `<button ${act('qkind', k)} aria-pressed="${k === Q.kind}">${t}</button>`).join('')}</div><div id="found">${found()}</div>`;
   },
   goal() {
     if (!G) G = { kind: 'sav', name: '', target: '', open: '' };
@@ -144,12 +148,36 @@ const V = {
     return title('קוד כניסה', 'more') + `<p class="soft" style="margin:0">בחר 4 ספרות. אם תשכח את הקוד, הדרך היחידה להיכנס היא למחוק את הנתונים ולשחזר מגיבוי, אז כדאי לשמור גיבוי קודם.</p>` + keypad(F && F.first ? 'הקש שוב את אותו קוד' : 'הקש קוד חדש');
   }
 };
+/* ---------- search ---------- */
+const flat = t => String(t || '').toLowerCase().replace(/["'׳״]/g, '').replace(/[-־]/g, ' ').trim();
+function search() {
+  const text = Q.text.trim(), n = text.replace(/[,₪\s]/g, ''), range = n.match(/^(\d+(?:\.\d+)?)[-–־](\d+(?:\.\d+)?)$/), one = /^\d+(\.\d*)?$/.test(n), words = flat(text).split(/\s+/).filter(Boolean);
+  return S.items.filter(i => {
+    if (Q.kind && !(Q.kind === 'maaser' ? isGiving(i) : i.kind === Q.kind)) return false;
+    if (!text) return true;
+    if (range) { const a = +range[1], b = +range[2]; return i.amt >= Math.min(a, b) && i.amt <= Math.max(a, b); }
+    if (one && (i.amt === +n || String(i.amt).startsWith(n))) return true;
+    const all = flat([i.name, KINDS[i.kind], i.kind === 'exp' && i.rep === 'once' ? i.cat : '', srcName(i.src), S.goals.find(g => g.id === i.goal)?.name, i.rep === 'once' ? monthFull(i.date.slice(0, 7)) : 'קבועה'].join(' '));
+    return words.every(w => all.includes(w));
+  }).map(i => ({ i, m: near(i) })).sort((a, b) => (b.i.amt === +n) - (a.i.amt === +n) || (dateIn(a.i, a.m) < dateIn(b.i, b.m) ? 1 : -1));
+}
+/* The month to show an item in: its own, or for a fixed one the latest until now */
+function near(it) {
+  if (it.rep === 'once') return it.date.slice(0, 7);
+  for (let k = 0; k < 120; k++) { if (active(it, addM(cur(), -k))) return addM(cur(), -k); if (active(it, addM(cur(), k))) return addM(cur(), k); }
+  return cur();
+}
+function found() {
+  const l = search(), when = ({ i, m }) => i.rep === 'once' ? +i.date.slice(8) + ' ב' + monthFull(m) : i.rep === 'week' ? 'בכל יום ' + DAYS[i.week] + (i.end ? ', הסתיים' : '') : 'קבועה, ב־' + i.day + ' לחודש' + (i.to ? ', עד ' + monthFull(i.to) : '');
+  if (!S.items.length) return '<p class="soft">עוד אין פעולות. אחרי שתוסיף, תוכל לחפש אותן כאן.</p>';
+  return `<div class="soft small" role="status">${l.length ? l.length === 1 ? 'נמצאה פעולה אחת' : 'נמצאו ' + l.length + ' פעולות' : 'לא נמצאו פעולות. נסה מילה אחרת, או טווח כמו 100-200'}</div><div class="list">${l.slice(0, 100).map(x => `<button class="row item" ${act('found', x.i.id)}><span class="chip" style="background:var(--${{ inc: 'gold', exp: 'exp', maaser: 'maaser', sav: 'sav', inv: 'inv' }[isGiving(x.i) ? 'maaser' : x.i.kind]})"></span><span class="t"><span>${esc(x.i.name)}</span><span class="soft small">${esc([when(x), x.i.kind === 'exp' && x.i.rep === 'once' && isSpend(x.i) ? x.i.cat : KINDS[x.i.kind]].join(', '))}</span></span><span class="n">${money(x.i.amt)}</span></button>`).join('')}</div>`;
+}
 const goalRow = g => { const v = goalSum(S, g, M); return `<button style="display:flex;flex-direction:column;gap:8px;padding:14px 0" ${act('goaledit', g.id)}><span class="row" style="width:100%"><span>${esc(g.name)}</span><span class="n" style="font-size:21px">${money(v)}</span></span><span style="width:100%;display:block">${track(v / g.target * 100, 'var(--sav)')}</span><span class="soft small">מתוך יעד של ${money(g.target)}</span></button>`; };
 const sel = (id, t, l, v) => `<label for="${id}">${t}<select id="${id}">${l.map(g => `<option value="${esc(g.id)}" ${g.id === v ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>`;
 const keypad = t => `<div style="display:flex;flex-direction:column;align-items:center;gap:20px;padding-top:12px"><h2 style="font-size:28px" role="status">${t}</h2><div class="dots" role="img" aria-label="הוקשו ${PIN.length} ספרות מתוך 4">${[0, 1, 2, 3].map(i => `<i class="${i < PIN.length ? 'f' : ''}"></i>`).join('')}</div><div class="keys">${'123456789'.split('').map(k => `<button ${act('key', k)}>${k}</button>`).join('')}<span></span><button ${act('key', 0)}>0</button><button class="x" aria-label="מחיקה" ${act('key', 'x')}>${svg('del', 28)}</button></div></div>`;
 
 /* ---------- drawing and moving between screens ---------- */
-const NAV = [['home', 'בית'], ['inc', 'הכנסות'], ['exp', 'הוצאות'], ['maaser', 'מעשרות'], ['save', 'חיסכון'], ['more', 'עוד']], INSIDE = { sum: 'more', funds: 'more', cat: 'exp' }, BARE = ['add', 'goal', 'pin'];
+const NAV = [['home', 'בית'], ['inc', 'הכנסות'], ['exp', 'הוצאות'], ['maaser', 'מעשרות'], ['save', 'חיסכון'], ['more', 'עוד']], INSIDE = { sum: 'more', funds: 'more', cat: 'exp', find: 'home' }, BARE = ['add', 'goal', 'pin'];
 const view = () => { const h = location.hash.slice(1); return V[h] ? h : 'home'; };
 let shown = '';
 function draw() {
@@ -350,6 +378,8 @@ async function firstAsk() {
 /* ---------- what each button does ---------- */
 const A = {
   go: v => { F = null; go(v); },
+  find: () => { Q = { text: '', kind: '' }; go('find'); draw(); $('#q')?.focus(); }, qkind: v => { Q.kind = v; draw(); },
+  found: v => { M = near(S.items.find(i => i.id === v)); return openItem(v); },
   m: v => { M = +v ? addM(M, +v) : cur(); draw(); }, pick: v => { M = v; draw(); }, half: v => { half = !!+v; draw(); },
   add: v => { F = fresh(v); go('add'); }, edit: openItem, cat: v => { CAT = v; go('cat'); },
   wd: v => { F.week = +v; draw(); },
@@ -379,7 +409,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-a]')
   Promise.resolve().then(() => A[b.dataset.a](b.dataset.v)).catch(x => toast('משהו השתבש: ' + (x && x.message || x))).finally(() => { if (slow) busy = false; }); });
 document.addEventListener('input', e => {
   document.querySelectorAll('.err').forEach(x => x.remove()); e.target.classList.remove('bad-in');
-  const t = e.target; if (t.dataset.f && F) F[t.dataset.f] = t.value; if (t.dataset.g && G) G[t.dataset.g] = t.value;
+  const t = e.target; if (t.id === 'q') { Q.text = t.value; $('#found').innerHTML = found(); } if (t.dataset.f && F) F[t.dataset.f] = t.value; if (t.dataset.g && G) G[t.dataset.g] = t.value;
   if (t.dataset.f === 'amt' || t.dataset.f === 'start') { const n = $('#note'), d = document.createElement('div'); d.innerHTML = V.add(); n.innerHTML = d.querySelector('#note').innerHTML; }
 });
 document.addEventListener('change', async e => {

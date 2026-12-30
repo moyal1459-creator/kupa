@@ -23,6 +23,7 @@ for F in "jpg image/jpeg" "pdf application/pdf"; do set -- $F
   timeout 30 adb shell am start -W -a android.intent.action.SEND -t $2 --eu android.intent.extra.STREAM content://app.kupa.mybank.test/r.$1 -n $P/.MainActivity | tail -2
   timeout 100 node android/check.js receipt $1 || R=1; shot receipt-$1; gone
 done
+timeout 100 node android/check.js receipt gallery || R=1; shot receipt-gallery; gone
 timeout 20 adb logcat -d -s MyBank | tail
 timeout 60 node android/check.js reminder || R=1 # last: every saving plans the real reminders anew
 timeout 20 adb shell input keyevent HOME

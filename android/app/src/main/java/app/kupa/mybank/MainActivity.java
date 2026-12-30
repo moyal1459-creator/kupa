@@ -114,6 +114,7 @@ public class MainActivity extends Activity {
                 boolean image = want.contains("image"), many = p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
                 Intent pick = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(!image ? "*/*" : want.contains("pdf") ? "*/*" : "image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, many);
                 if (image && want.contains("pdf")) pick.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "application/pdf"});
+                if (BuildConfig.DEBUG && many) pick.setClassName(MainActivity.this, "app.kupa.mybank.TestPick"); // answers like Samsung's gallery
                 Intent choose = many ? pick : Intent.createChooser(pick, image ? "קבלה" : "קובץ גיבוי");
                 photo = null;
                 if (image && !many && Build.VERSION.SDK_INT >= 29) try {
@@ -198,11 +199,13 @@ public class MainActivity extends Activity {
         if (what == PICK && picking != null) {
             List<Uri> l = new ArrayList<>();
             ClipData clip = result == RESULT_OK && data != null ? data.getClipData() : null;
-            if (clip != null && clip.getItemCount() > 1) for (int n = 0; n < clip.getItemCount(); n++) l.add(clip.getItemAt(n).getUri());
+            if (clip != null) for (int n = 0; n < clip.getItemCount(); n++) if (clip.getItemAt(n).getUri() != null) l.add(clip.getItemAt(n).getUri()); // Samsung's gallery answers this way even for one picture
+            if (!l.isEmpty()) { /* have them */ }
             else if (result == RESULT_OK && data != null && data.getData() != null) l.add(data.getData());
             else if (result == RESULT_OK && photo != null) l.add(photo);
             if (photo != null && !l.contains(photo)) getContentResolver().delete(photo, null, null); // no empty picture left behind
             picking.onReceiveValue(l.isEmpty() ? null : l.toArray(new Uri[0]));
+            if (l.isEmpty() && result == RESULT_OK) tell("window.phoneSay && phoneSay('התמונה לא הגיעה מהגלריה. נסה לשתף אותה ל־MB')");
             picking = null; photo = null;
         }
         if (what == SAVE) {
@@ -236,12 +239,17 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String take() { String s = inbox.poll(); return s == null ? "" : s; }
 
         /** Turns a PDF into a picture, which then waits in take() */
-        @JavascriptInterface public void pdf(String base64) {
+        @JavascriptInterface public void pdf(String base64) { turn(base64, "pdf"); }
+
+        /** The same for a picture the page cannot open by itself, such as HEIC */
+        @JavascriptInterface public void image(String base64) { turn(base64, "image"); }
+
+        private void turn(String base64, String what) {
             new Thread(() -> {
                 boolean ok = false; File f = null;
-                try { f = File.createTempFile("receipt", null, getCacheDir()); try (OutputStream o = new FileOutputStream(f)) { o.write(Base64.decode(base64, Base64.DEFAULT)); } inbox.add(MainActivity.pdf(f)); ok = true; }
+                try { f = File.createTempFile("receipt", null, getCacheDir()); try (OutputStream o = new FileOutputStream(f)) { o.write(Base64.decode(base64, Base64.DEFAULT)); } inbox.add("pdf".equals(what) ? MainActivity.pdf(f) : picture(f)); ok = true; }
                 catch (Exception | OutOfMemoryError e) { ok = false; } finally { if (f != null) f.delete(); }
-                tell("phoneBack('pdf'," + ok + ")");
+                tell("phoneBack('" + what + "'," + ok + ")");
             }).start();
         }
 

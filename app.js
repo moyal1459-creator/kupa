@@ -173,7 +173,7 @@ const V = {
   }
 };
 /* ---------- receipts ---------- */
-const INPUTS = '<input type="file" id="shoot" accept="image/*" capture="environment" hidden><input type="file" id="choose" accept="image/*,application/pdf" multiple hidden>';
+const INPUTS = '<input type="file" id="shoot" accept="image/*" capture="environment" hidden><input type="file" id="choose" accept="image/*,application/pdf" ' + (PH && !PH.image ? '' : 'multiple') + ' hidden>'; // app 1.1 loses a single picture when several may be chosen
 let reader = null, readId = 0; const waiting = {};
 function readPicture(cv, step) {
   if (!reader) {
@@ -202,7 +202,14 @@ async function takeReceipts(sources) {
   for (const s of list) {
     const url = typeof s === 'string' ? s : URL.createObjectURL(s);
     try {
-      const i = new Image(); i.src = url; await i.decode();
+      let i = new Image(); i.src = url;
+      try { await i.decode(); } catch (e) {
+        /* a kind of picture the page cannot open (HEIC from some cameras): the phone turns it into an ordinary one */
+        if (!PH?.image || typeof s === 'string') throw e;
+        const u = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(s); });
+        if (!await phone('image', () => PH.image(u.slice(u.indexOf(',') + 1)))) throw e;
+        i = new Image(); i.src = PH.take(); await i.decode();
+      }
       const at = (k, max) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(i.width * k)); c.height = Math.max(1, Math.round(i.height * k)); const x = c.getContext('2d', max ? { willReadFrequently: true } : undefined); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(i, 0, 0, c.width, c.height); return c; };
       const r = { st: 'work', step: 'load', amt: '', shop: '', date: now(), cat: 'אחר', sure: true, dated: false };
       r.pic = at(Math.min(1, 1400 / i.width, 3600 / i.height, Math.sqrt(2.6e6 / i.width / i.height))).toDataURL('image/jpeg', .72);
@@ -240,6 +247,7 @@ const seen = 'IntersectionObserver' in self ? new IntersectionObserver(l => l.fo
 /* Receipts shared to the app from WhatsApp, mail and the like */
 function inbox() { if (locked || !PH?.take) return; const l = []; for (let p; (p = PH.take());) l.push(p); if (l.length) takeReceipts(l); }
 window.phoneShared = inbox;
+window.phoneSay = t => toast(t);
 
 /* ---------- search ---------- */
 const flat = t => String(t || '').toLowerCase().replace(/["'׳״]/g, '').replace(/[-־]/g, ' ').trim();

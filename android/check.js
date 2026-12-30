@@ -6,7 +6,7 @@ const WebSocket = require('ws');
   await new Promise((r, n) => { ws.on('open', r); ws.on('error', n); });
   let id = 0; const wait = new Map();
   ws.on('message', m => { const d = JSON.parse(m); if (wait.has(d.id)) wait.get(d.id)(d.result); });
-  const run = js => new Promise(r => { wait.set(++id, r); ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: `(async()=>{${js}})()`, awaitPromise: true, returnByValue: true } })); })
+  const run = js => new Promise(r => { wait.set(++id, r); ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: `(async()=>{${js}})()`, awaitPromise: true, userGesture: true, returnByValue: true } })); })
     .then(r => r.exceptionDetails ? 'threw: ' + (r.exceptionDetails.exception || {}).description : r.result.value);
   const ok = async (n, js) => { const v = await run(js); console.log((v === true ? 'PASS ' : 'FAIL ') + n + (v === true ? '' : ' ' + JSON.stringify(v))); if (v !== true) process.exitCode = 1; };
   if (process.argv[2] === 'reminder') {
@@ -14,6 +14,7 @@ const WebSocket = require('ws');
     ws.close(); return;
   }
   if (process.argv[2] === 'receipt') {
+    if (process.argv[3] === 'gallery') await ok('gallery opened', 'Q2=[];go("recs");await new Promise(r=>setTimeout(r,800));document.querySelector("[data-a=choose]").click();return true');
     await ok('shared ' + process.argv[3] + ' is read', 'for(let i=0;i<160&&!(Q2[0]&&Q2[0].st!=="work");i++)await new Promise(r=>setTimeout(r,500));const r=Q2[0];if(!r)return "nothing arrived";return r.st==="ok"&&r.amt==="124.14"&&r.date==="2026-12-24"||JSON.stringify({...r,pic:0})');
     await ok('added to expenses', 'await new Promise(r=>setTimeout(r,1500));const n=S.items.length;await keepReceipt();return S.items.length===n+1&&view()==="recs"');
     ws.close(); return;

@@ -439,22 +439,30 @@ async function key(k) {
   if (PIN.length < 4) return;
   const p = PIN; await new Promise(r => setTimeout(r, 150));
   if (locked) {
-    if (await hash(p, un64(S.set.lock.salt)) === S.set.lock.hash) { locked = false; tries = 0; setTimeout(inbox); } else if (++tries % 5 === 0) { waitTill = Date.now() + 3e4; setTimeout(draw, 30100); }
+    if (await hash(p, un64(S.set.lock.salt)) === S.set.lock.hash) { locked = false; tries = 0; setTimeout(async () => { await offerFinger(); inbox(); }); } else if (++tries % 5 === 0) { waitTill = Date.now() + 3e4; setTimeout(draw, 30100); }
   } else if (!F?.first) F = { first: p };
   else if (F.first !== p) { F = null; toast('הקודים לא זהים. נסה שוב'); }
-  else { const s = crypto.getRandomValues(new Uint8Array(16)); S.set.lock = { salt: b64(s), hash: await hash(p, s) }; F = null; PIN = ''; if (await store()) toast('הנעילה פעילה'); return go('more'); }
+  else { const s = crypto.getRandomValues(new Uint8Array(16)); S.set.lock = { salt: b64(s), hash: await hash(p, s) }; F = null; PIN = ''; if (await store()) toast('הנעילה פעילה'); go('more'); return offerFinger(); }
   PIN = ''; draw();
 }
 async function finger() {
   if (PH) { if (await phone('finger', () => PH.finger())) { locked = false; tries = 0; PIN = ''; draw(); inbox(); } return; }
   try { await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id: un64(S.set.lock.cred) }], userVerification: 'required', timeout: 6e4 } }); locked = false; tries = 0; PIN = ''; draw(); inbox(); } catch (e) { toast('לא זוהתה טביעת אצבע. אפשר להקיש קוד'); }
 }
+/* In the phone app the fingerprint comes first: it is asked for by itself, and the code stays underneath for when it fails */
+let asking = false, askedAt = 0;
+async function fingerFirst() {
+  if (!PH || !locked || asking || document.hidden || Date.now() - askedAt < 1500 || !S.set.lock?.cred || !canFinger()) return;
+  asking = true; try { await finger(); } finally { asking = false; askedAt = Date.now(); }
+}
+/* Whoever has a code and a fingerprint on the phone gets it switched on, unless they turned it off */
+const offerFinger = () => { if (PH && !locked && S.set.lock && !S.set.lock.cred && !S.set.lock.codeOnly && canFinger()) return addFinger(); };
 async function addFinger() {
-  if (PH) { if (await phone('finger', () => PH.finger())) { S.set.lock.cred = 'phone'; await store(); toast('טביעת האצבע הופעלה'); } else toast('טביעת האצבע לא אושרה'); return draw(); }
+  if (PH) { if (await phone('finger', () => PH.finger())) { S.set.lock.cred = 'phone'; await store(); toast('טביעת האצבע הופעלה'); } else { S.set.lock.codeOnly = true; await store(); toast('נשארת הכניסה בקוד. אפשר להפעיל טביעת אצבע ב"עוד"'); } return draw(); }
   try { const c = await navigator.credentials.create({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: 'My Bank' }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'kupa', displayName: 'My Bank' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' } } }); S.set.lock.cred = b64(c.rawId); await store(); toast('טביעת האצבע הופעלה'); } catch (e) { toast('הטלפון לא אישר טביעת אצבע'); }
   draw();
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) hidden = Date.now(); else if (S.set.lock && !locked && Date.now() - hidden > 6e4) { locked = true; PIN = ''; if (dlg.open) dlg.close(''); draw(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) hidden = Date.now(); else if (S.set.lock && !locked && Date.now() - hidden > 6e4) { locked = true; PIN = ''; if (dlg.open) dlg.close(''); draw(); }  if (!document.hidden) setTimeout(fingerFirst, 300); });
 
 /* Ask the phone's own permission question, then switch the daily check on */
 async function notifyOn(asked) {
@@ -500,7 +508,7 @@ const A = {
   goaldel: async () => { if (!await ask('מחיקה של ' + esc(G.name), 'היעד יימחק. ההפקדות עצמן יישארו רשומות בחודשים שלהן.', [['yes', 'למחוק', ''], ['', 'ביטול', 'quiet']])) return; const k = G.kind; S.goals = S.goals.filter(g => g.id !== G.id); G = null; if (await store()) toast('נמחק'); go(k === 'fund' ? 'funds' : 'save'); },
   set: async v => {
     if (v === 'lock') { if (!S.set.lock) { F = null; PIN = ''; return go('pin'); } S.set.lock = null; toast('הנעילה בוטלה'); }
-    else if (v === 'finger') { if (!S.set.lock.cred) return addFinger(); delete S.set.lock.cred; }
+    else if (v === 'finger') { if (!S.set.lock.cred) return addFinger(); delete S.set.lock.cred; S.set.lock.codeOnly = true; }
     else S.set[v] = !S.set[v];
     await store(); draw();
   },
@@ -540,7 +548,7 @@ addEventListener('hashchange', () => { if (view() !== 'add' && view() !== 'pin')
   window.claude?.hot?.snapshot(() => view() === 'pin' ? {} : { F, G, M, CAT });
   const boot = d => { if (d?.M) ({ F, G, M, CAT } = d); draw(); };
   window.claude?.hot?.ready ? claude.hot.ready(boot) : boot(window.claude?.hot?.data);
-  inbox();
+  inbox(); setTimeout(fingerFirst, 300);
   if (window.claude?.use) claude.use('downloads').then(d => saver = d);
   else if ('serviceWorker' in navigator && top === self && /^http/.test(location.protocol)) {
     const old = navigator.serviceWorker.controller;

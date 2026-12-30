@@ -2,7 +2,7 @@
    Raise the number with every change. */
 importScripts('core.js');
 /* The reading engine is large and does not change, so it stays through updates. A new engine needs a new name here. */
-const BIG = 'kupa-read-1', C = 'kupa-v13', F = ['./', 'index.html', 'style.css', 'core.js', 'app.js', 'wood.jpg', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'read/receipt.js', 'read/worker.js', 'fonts/frank.woff', 'fonts/frank-b.woff'];
+const BIG = 'kupa-read-1', C = 'kupa-v14', F = ['./', 'index.html', 'style.css', 'core.js', 'app.js', 'wood.jpg', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'read/receipt.js', 'read/worker.js', 'fonts/frank.woff', 'fonts/frank-b.woff'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(F.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('kupa-') && n !== C && n !== BIG).map(n => caches.delete(n)))).then(() => clients.claim())));
 self.addEventListener('fetch', e => {

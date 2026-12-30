@@ -8,6 +8,7 @@ sleep 20
 again adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 again adb shell am start -W -n $P/.MainActivity
 sleep 20; shot 1-first-open
+timeout 20 adb get-state || { echo 'FAIL the emulator itself stopped'; exit 3; }
 timeout 20 adb shell pm grant $P android.permission.POST_NOTIFICATIONS
 timeout 20 adb shell input keyevent BACK; sleep 2
 again adb shell am start -W -n $P/.MainActivity; sleep 8
@@ -29,5 +30,5 @@ sleep 75
 timeout 20 adb shell dumpsys notification --noredact | grep -q "בדיקת תזכורת" && echo "PASS reminder shown while in the background" || { echo "FAIL no reminder"; R=1; }
 timeout 20 adb shell cmd statusbar expand-notifications; sleep 3; shot 3-reminder
 timeout 20 adb logcat -d | grep -E "AndroidRuntime|Uncaught" | tail -20
-[ "$(again adb shell pidof $P | tr -d '\r')" = "$PID" ] && echo "PASS still running" || { echo "FAIL the app closed"; R=1; }
+[ -n "$PID" ] && [ "$(again adb shell pidof $P | tr -d '\r')" = "$PID" ] && echo "PASS still running" || { echo "FAIL the app closed"; R=1; }
 exit $R

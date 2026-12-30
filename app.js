@@ -286,6 +286,8 @@ function draw() {
   $('meta[name=theme-color]').content = S.set.light ? '#ebdcc0' : '#24130b';
   if (locked) {
     app.className = 'bare lock'; $('#nav').innerHTML = '';
+    /* with a fingerprint there is no code on the screen, unless it is needed */
+    if (PH && !codeShown && S.set.lock.cred && canFinger()) { app.innerHTML = `<div class="gate"><img alt="" src="icon-192.png"><button class="ic" style="width:76px;height:76px" aria-label="כניסה בטביעת אצבע" ${act('finger')}>${svg('finger', 54)}</button><button class="btn quiet" ${act('code')}>להקיש קוד</button></div>`; return; }
     app.innerHTML = `<img alt="" src="icon-192.png">` + keypad(Date.now() < waitTill ? 'יותר מדי ניסיונות. נסה שוב בעוד חצי דקה' : tries ? 'הקוד לא נכון, נסה שוב' : 'הכנסת קוד') + (S.set.lock.cred && canFinger() ? `<button class="btn line" style="max-width:280px" ${act('finger')}>${svg('finger')}כניסה בטביעת אצבע</button>` : '') + `<button class="btn quiet" ${act('forgot')}>שכחתי את הקוד</button>`;
     return;
   }
@@ -450,10 +452,14 @@ async function finger() {
   try { await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id: un64(S.set.lock.cred) }], userVerification: 'required', timeout: 6e4 } }); locked = false; tries = 0; PIN = ''; draw(); inbox(); } catch (e) { toast('לא זוהתה טביעת אצבע. אפשר להקיש קוד'); }
 }
 /* In the phone app the fingerprint comes first: it is asked for by itself, and the code stays underneath for when it fails */
-let asking = false, askedAt = 0;
+let asking = false, askedAt = 0, codeShown = false;
 async function fingerFirst() {
   if (!PH || !locked || asking || document.hidden || Date.now() - askedAt < 1500 || !S.set.lock?.cred || !canFinger()) return;
-  asking = true; try { await finger(); } finally { asking = false; askedAt = Date.now(); }
+  asking = true;
+  try {
+    const t = Date.now(); await finger();
+    if (locked && Date.now() - t < 500) { await new Promise(r => setTimeout(r, 500)); if (locked && !document.hidden) await finger(); } // the screen was not ready yet
+  } finally { asking = false; askedAt = Date.now(); if (locked && !document.hidden) { codeShown = true; draw(); } }
 }
 /* Whoever has a code and a fingerprint on the phone gets it switched on, unless they turned it off */
 const offerFinger = () => { if (PH && !locked && S.set.lock && !S.set.lock.cred && !S.set.lock.codeOnly && canFinger()) return addFinger(); };
@@ -462,7 +468,7 @@ async function addFinger() {
   try { const c = await navigator.credentials.create({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: 'My Bank' }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'kupa', displayName: 'My Bank' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' } } }); S.set.lock.cred = b64(c.rawId); await store(); toast('טביעת האצבע הופעלה'); } catch (e) { toast('הטלפון לא אישר טביעת אצבע'); }
   draw();
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) hidden = Date.now(); else if (S.set.lock && !locked && Date.now() - hidden > 6e4) { locked = true; PIN = ''; if (dlg.open) dlg.close(''); draw(); }  if (!document.hidden) setTimeout(fingerFirst, 300); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) hidden = Date.now(); else if (S.set.lock && !locked && Date.now() - hidden > 6e4) { locked = true; codeShown = false; PIN = ''; if (dlg.open) dlg.close(''); draw(); }  if (!document.hidden) setTimeout(fingerFirst, 60); });
 
 /* Ask the phone's own permission question, then switch the daily check on */
 async function notifyOn(asked) {
@@ -515,6 +521,7 @@ const A = {
   shoot: () => $('#shoot').click(), choose: () => $('#choose').click(), rcat: v => { RCAT = v; draw(); }, rpick: v => { Q2[0].cat = v; draw(); }, keep: keepReceipt,
   drop: () => { Q2.shift(); go(Q2.length ? 'scan' : 'recs'); }, dropall: () => { Q2 = []; go('recs'); }, byhand: () => { Object.assign(Q2[0], { st: 'hand', sure: true }); draw(); },
   zoom: () => ask('הקבלה', `<img class="shot" alt="הקבלה" src="${Q2[0].pic}">`, [['', 'סגירה']]),
+  code: () => { codeShown = true; draw(); },
   retry: async () => { if (await store()) toast('נשמר'); draw(); },
   key, finger, backup, restore: () => $('#bfile').click(),
   forgot: async () => { if (!await ask('שכחת את הקוד?', 'כדי להיכנס צריך למחוק את כל הנתונים מהטלפון, ואחר כך אפשר לשחזר מקובץ גיבוי. בלי גיבוי הנתונים יאבדו.', [['', 'חזרה', ''], ['wipe', 'למחוק הכול', 'line']])) return; S = blank(); await DB.clear('rec').catch(() => {}); await store(); locked = false; PIN = ''; tries = 0; go('more'); draw(); },
@@ -548,7 +555,7 @@ addEventListener('hashchange', () => { if (view() !== 'add' && view() !== 'pin')
   window.claude?.hot?.snapshot(() => view() === 'pin' ? {} : { F, G, M, CAT });
   const boot = d => { if (d?.M) ({ F, G, M, CAT } = d); draw(); };
   window.claude?.hot?.ready ? claude.hot.ready(boot) : boot(window.claude?.hot?.data);
-  inbox(); setTimeout(fingerFirst, 300);
+  inbox(); fingerFirst();
   if (window.claude?.use) claude.use('downloads').then(d => saver = d);
   else if ('serviceWorker' in navigator && top === self && /^http/.test(location.protocol)) {
     const old = navigator.serviceWorker.controller;

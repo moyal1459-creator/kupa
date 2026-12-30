@@ -98,6 +98,7 @@ dialog form,dialog .c{display:flex;flex-direction:column;gap:14px}
 #toast.on{opacity:1;transform:none;visibility:visible}
 .lock{align-items:center;padding-top:9vh!important}
 .lock img{width:92px;height:92px;border-radius:22px;box-shadow:0 10px 26px #0007}
+.gate{display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:24px;min-height:52vh;padding-top:4vh}
 .dots{display:flex;gap:18px;height:16px}.dots i{width:16px;height:16px;border-radius:50%;border:1px solid var(--gold)}.dots i.f{background:var(--foil)}
 .keys{direction:ltr;display:grid;grid-template-columns:repeat(3,72px);gap:14px 28px}
 .keys button{height:72px;border:1px solid var(--edge);border-radius:50%;font:30px Frank,serif;display:grid;place-items:center}

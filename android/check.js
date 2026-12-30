@@ -9,6 +9,10 @@ const WebSocket = require('ws');
   const run = js => new Promise(r => { wait.set(++id, r); ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: `(async()=>{${js}})()`, awaitPromise: true, returnByValue: true } })); })
     .then(r => r.exceptionDetails ? 'threw: ' + (r.exceptionDetails.exception || {}).description : r.result.value);
   const ok = async (n, js) => { const v = await run(js); console.log((v === true ? 'PASS ' : 'FAIL ') + n + (v === true ? '' : ' ' + JSON.stringify(v))); if (v !== true) process.exitCode = 1; };
+  if (process.argv[2] === 'reminder') {
+    await ok('trial reminder set', 'PH.schedule(JSON.stringify([{at:Date.now()+20000,key:"check",text:"בדיקת תזכורת"}]));return true');
+    ws.close(); return;
+  }
   if (process.argv[2] === 'receipt') {
     await ok('shared ' + process.argv[3] + ' is read', 'for(let i=0;i<160&&!(Q2[0]&&Q2[0].st!=="work");i++)await new Promise(r=>setTimeout(r,500));const r=Q2[0];if(!r)return "nothing arrived";return r.st==="ok"&&r.amt==="124.14"&&r.date==="2026-12-24"||JSON.stringify({...r,pic:0})');
     await ok('added to expenses', 'await new Promise(r=>setTimeout(r,1500));const n=S.items.length;await keepReceipt();return S.items.length===n+1&&view()==="recs"');
@@ -22,6 +26,5 @@ const WebSocket = require('ws');
   await ok('reminders planned', 'A.add("exp");F.amt="50";F.name="ביטוח";F.rep="fix";F.day="15";await saveItem();return upcoming(S,new Date()).length>0');
   await ok('kept for no internet', 'const r=await navigator.serviceWorker.ready;return !!r.active');
   await ok('layout fits', 'return document.documentElement.scrollWidth<=innerWidth');
-  await ok('trial reminder set', 'PH.schedule(JSON.stringify([{at:Date.now()+20000,key:"check",text:"בדיקת תזכורת"}]));return true');
   ws.close();
 })().catch(e => { console.log('FAIL', e.message); process.exit(1); });

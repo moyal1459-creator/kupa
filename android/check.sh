@@ -24,6 +24,7 @@ for F in "jpg image/jpeg" "pdf application/pdf"; do set -- $F
   timeout 100 node android/check.js receipt $1 || R=1; shot receipt-$1; gone
 done
 timeout 20 adb logcat -d -s MyBank | tail
+timeout 60 node android/check.js reminder || R=1 # last: every saving plans the real reminders anew
 timeout 20 adb shell input keyevent HOME
 sleep 75
 timeout 20 adb shell dumpsys notification --noredact | grep -q "בדיקת תזכורת" && echo "PASS reminder shown while in the background" || { echo "FAIL no reminder"; R=1; }

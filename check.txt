@@ -1,0 +1,47 @@
+Performing Streamed Install
+Success
+Starting: Intent { cmp=app.kupa.mybank/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: app.kupa.mybank/.MainActivity
+TotalTime: 4018
+WaitTime: 4022
+Complete
+/sdcard/s.png: 1 file pulled, 0 skipped. 113.6 MB/s (367871 bytes in 0.003s)
+Starting: Intent { cmp=app.kupa.mybank/.MainActivity }
+Warning: Activity not started, intent has been delivered to currently running top-most instance.
+Status: ok
+LaunchState: UNKNOWN (0)
+Activity: app.kupa.mybank/.MainActivity
+TotalTime: 0
+WaitTime: 28
+Complete
+pid 3793
+9222
+Mozilla/5.0 (Linux; Android 14; sdk_gphone64_x86_64 Build/UE1A.230829.050; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/113.0.5672.136 Mobile Safari/537.36 https://moyal1459-creator.github.io/kupa/ 412x842
+PASS page open
+PASS phone connected
+PASS notifications allowed
+PASS saves
+PASS reminders planned
+PASS kept for no internet
+PASS layout fits
+/sdcard/s.png: 1 file pulled, 0 skipped. 123.6 MB/s (629003 bytes in 0.005s)
+WaitTime: 12
+Complete
+PASS shared jpg is read
+PASS added to expenses
+/sdcard/s.png: 1 file pulled, 0 skipped. 98.8 MB/s (857359 bytes in 0.008s)
+WaitTime: 12
+Complete
+PASS shared pdf is read
+PASS added to expenses
+/sdcard/s.png: 1 file pulled, 0 skipped. 118.0 MB/s (569440 bytes in 0.005s)
+PASS gallery opened
+PASS shared gallery is read
+PASS added to expenses
+/sdcard/s.png: 1 file pulled, 0 skipped. 86.6 MB/s (858870 bytes in 0.009s)
+PASS trial reminder set
+PASS reminder shown while in the background
+/sdcard/s.png: 1 file pulled, 0 skipped. 64.4 MB/s (121369 bytes in 0.002s)
+PASS still running

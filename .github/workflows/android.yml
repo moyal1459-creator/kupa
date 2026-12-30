@@ -24,14 +24,14 @@ jobs:
         continue-on-error: true
         timeout-minutes: 16
         uses: reactivecircus/android-emulator-runner@v2
-        with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_6, ram-size: 4096M, disable-animations: true, emulator-options: '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim', script: bash -o pipefail -c "bash android/check.sh 2>&1 | tee -a check.txt" }
+        with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_6, ram-size: 4096M, disable-animations: true, emulator-options: '-no-window -gpu guest -no-snapshot -noaudio -no-boot-anim', script: bash -o pipefail -c "bash android/check.sh 2>&1 | tee -a check.txt" }
       - name: try it once more
         id: try13
         if: steps.try14.outcome == 'failure'
         continue-on-error: true
         timeout-minutes: 16
         uses: reactivecircus/android-emulator-runner@v2
-        with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_6, ram-size: 4096M, disable-animations: true, emulator-options: '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim', script: bash -o pipefail -c "bash android/check.sh 2>&1 | tee -a check.txt" }
+        with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_6, ram-size: 4096M, disable-animations: true, emulator-options: '-no-window -gpu guest -no-snapshot -noaudio -no-boot-anim', script: bash -o pipefail -c "bash android/check.sh 2>&1 | tee -a check.txt" }
       - name: hand over pictures and results on a temporary branch
         if: always()
         run: |

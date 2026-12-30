@@ -28,6 +28,6 @@ timeout 20 adb shell input keyevent HOME
 sleep 75
 timeout 20 adb shell dumpsys notification --noredact | grep -q "בדיקת תזכורת" && echo "PASS reminder shown while in the background" || { echo "FAIL no reminder"; R=1; }
 timeout 20 adb shell cmd statusbar expand-notifications; sleep 3; shot 3-reminder
-timeout 20 adb logcat -d | grep -E "AndroidRuntime|Uncaught" | tail -20
+timeout 20 adb logcat -d | grep -E "FATAL|Fatal signal|MyBank|am_crash|Uncaught (Type|Ref)" | tail -20
 [ -n "$PID" ] && [ "$(again adb shell pidof $P | tr -d '\r')" = "$PID" ] && echo "PASS still running" || { echo "FAIL the app closed"; R=1; }
 exit $R

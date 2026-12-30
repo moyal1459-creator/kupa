@@ -24,8 +24,10 @@ import android.os.ParcelFileDescriptor;
 import android.content.ClipData;
 import android.provider.MediaStore;
 import android.util.Base64;
+import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -65,6 +67,7 @@ public class MainActivity extends Activity {
         frame.setBackgroundColor(getColor(R.color.wood));
         web = new WebView(this);
         web.setBackgroundColor(Color.TRANSPARENT);
+        if (BuildConfig.DEBUG) web.setLayerType(View.LAYER_TYPE_SOFTWARE, null); // the build machine's emulator has no dependable graphics
         frame.addView(web, new FrameLayout.LayoutParams(-1, -1));
         setContentView(frame);
         // clear of the status bar, the navigation bar, the camera hole and the keyboard
@@ -89,6 +92,13 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
                 return !("https".equals(u.getScheme()) && HOST.equals(u.getHost()) && u.getPath() != null && u.getPath().startsWith("/kupa/")); // only its own pages
+            }
+            /** The phone may close the page when memory runs out. Everything saved is on the phone, so just open it again. */
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                android.util.Log.w("MyBank", "page closed by the phone, crash: " + d.didCrash());
+                if (v == web) { ((FrameLayout) v.getParent()).removeView(v); v.destroy(); recreate(); }
+                return true;
             }
             @Override
             public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {

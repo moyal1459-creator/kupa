@@ -16,6 +16,14 @@ again adb forward tcp:9222 localabstract:webview_devtools_remote_$PID
 npm i --no-save --silent ws@8.18.0
 R=0; timeout 150 node android/check.js || R=1
 shot 2-home
+# a receipt shared from another app: a picture and a PDF
+again adb push android/check-receipt.jpg /sdcard/Download/r.jpg; again adb push android/check-receipt.pdf /sdcard/Download/r.pdf
+for F in jpg pdf; do timeout 20 adb shell content call --uri content://media --method scan_file --arg /sdcard/Download/r.$F >/dev/null 2>&1 || timeout 20 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/r.$F >/dev/null; done; sleep 4
+for F in "jpg image/jpeg" "pdf application/pdf"; do set -- $F
+  ID=$(timeout 20 adb shell "content query --uri content://media/external/file --projection _id --where \"_display_name='r.$1'\"" | grep -o '_id=[0-9]*' | head -1 | cut -d= -f2); echo "$1 is $ID"
+  timeout 30 adb shell am start -W -a android.intent.action.SEND -t $2 -d content://media/external/file/$ID --eu android.intent.extra.STREAM content://media/external/file/$ID --grant-read-uri-permission -n $P/.MainActivity | tail -2
+  timeout 100 node android/check.js receipt $1 || R=1; shot receipt-$1
+done
 timeout 20 adb shell input keyevent HOME
 sleep 75
 timeout 20 adb shell dumpsys notification --noredact | grep -q "בדיקת תזכורת" && echo "PASS reminder shown while in the background" || { echo "FAIL no reminder"; R=1; }

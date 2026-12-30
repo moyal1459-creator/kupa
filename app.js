@@ -1,12 +1,12 @@
 'use strict';
 const $ = s => document.querySelector(s), app = $('#app'), dlg = $('#dlg');
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-const money = v => (v < 0 ? '\u200e−' : '') + Math.abs(v).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' ₪';
+const money = v => (v < 0 ? '\u200e−' : '') + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 }) + ' ₪';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const num = t => { const v = parseFloat(String(t).replace(/[^\d.]/g, '')); return isFinite(v) ? round(v) : 0; };
 const now = () => ymd(new Date()), cur = () => now().slice(0, 7);
 
-let S = blank(), M = cur(), F = null, G = null, CAT = null, PIN = '', locked = false, tries = 0, waitTill = 0, storeOK = true, saver = null, hidden = 0, half = true, Q = { text: '', kind: '' }, busy = false;
+let S = blank(), M = cur(), F = null, G = null, CAT = null, PIN = '', locked = false, tries = 0, waitTill = 0, storeOK = true, saver = null, hidden = 0, half = true, Q = { text: '', kind: '' }, Q2 = [], RCAT = '', busy = false;
 
 /* Inside the Android app the phone answers here: reminders on time, fingerprint, saving files */
 const PH = window.Phone || null, asked = {};
@@ -18,6 +18,7 @@ const plan = () => { if (PH) PH.schedule(JSON.stringify(upcoming(S, new Date()))
 const P = {
   next: 'M15 5l-7 7 7 7', prev: 'M9 5l7 7-7 7', x: 'M6 6l12 12M18 6L6 18', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', inc: 'M12 4v11M7 10l5 5 5-5M5 20h14', exp: 'M12 15V4M7 9l5-5 5 5M5 20h14',
   maaser: 'M12 20S4 15 4 9.500A4 4 0 0 1 12 8a4 4 0 0 1 8 1.500C20 15 12 20 12 20z', save: 'M5 20v-6M12 20V9M19 20V4', find: 'M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.500 15.500L20 20', more: 'M4 7h16M4 12h16M4 17h16', cam: 'M4 8h4l1.500-2.500h5L16 8h4v11H4zM12 16.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7z',
+  phone: 'M7 3h10v18H7zM11 18h2', slip: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
   bell: 'M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10 21h4', del: 'M9 5h12v14H9l-6-7zM12 9.500l5 5M17 9.500l-5 5', finger: 'M7 19c1-2 1.500-4 1.500-7a3.500 3.500 0 0 1 7 0c0 3-.3 5.500-1.300 8M12 12c0 4-.6 6.500-2 9M5 15c.5-1 .5-2 .5-3a6.500 6.500 0 0 1 13 0c0 2 0 4-.5 6'
 };
 const svg = (n, s = 22) => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24"><path d="${P[n]}"/></svg>`;
@@ -66,7 +67,7 @@ const V = {
   },
   exp() {
     const t = month(S, M), l = t.list.filter(i => i.kind === 'exp'), mine = l.filter(isSpend), other = l.filter(i => !isSpend(i)), c = cats(S, M);
-    return months() + hero('הוצאות', t.exp, t.inc ? Math.round(t.exp / t.inc * 100) + '% מההכנסות' : 'עוד לא נרשמו הכנסות החודש') +
+    return months() + `<div class="tophero"><button class="mini" ${act('go', 'recs')}><span>${svg('slip', 16)}קבלות</span></button>` + hero('הוצאות', t.exp, t.inc ? Math.round(t.exp / t.inc * 100) + '% מההכנסות' : 'עוד לא נרשמו הכנסות החודש') + '</div>' +
       (S.set.budget ? hot(S, M).map(h => `<button class="panel warn" ${act('cat', h.name)}>${svg('bell')}<span>${esc(h.name)}: ${h.pct > 100 ? 'עברת את התקציב' : 'ניצלת ' + h.pct + '% מהתקציב'}</span></button>`).join('') : '') +
       group('הוצאות קבועות', mine.filter(i => i.rep === 'fix'), 'משכנתה, ביטוח, חשמל. אפשר גם רק לחודשים מסוימים.') +
       `<section>${head('הוצאות משתנות', total(mine.filter(i => i.rep === 'once')))}<div class="list">${c.map(k => `<button class="row item" ${act('cat', k.name)}><span class="t"><span>${esc(k.name)}</span><span class="soft small">${k.budget ? (k.sum > k.budget ? 'מעל התקציב ב־' + money(round(k.sum - k.budget)) : 'נשארו ' + money(round(k.budget - k.sum)) + ' בתקציב') : 'בלי תקציב'}</span></span><span class="n">${money(k.sum)}</span></button>`).join('') || '<p class="soft" style="margin:0;padding-top:14px">קניות, דלק, בגדים. לכל סוג אפשר לקבוע תקציב.</p>'}</div></section>` +
@@ -95,6 +96,27 @@ const V = {
     return title('קופות לחגים ולאירועים', 'more') + `<div class="hero"><div class="n big mid">${money(s)}</div><div class="soft">נצבר בכל הקופות</div></div>` +
       (g.map(x => { const v = goalSum(S, x, M), l = round(x.target - v); return `<button class="panel" style="display:flex;flex-direction:column;gap:10px;width:100%" ${act('goaledit', x.id)}><span class="row" style="width:100%"><span class="n" style="font-size:23px;white-space:normal">${esc(x.name)}</span><span class="n" style="font-size:22px;color:var(--gold)">${money(v)}</span></span>${track(v / x.target * 100, 'var(--gold)').replace('class="track', 'style="width:100%" class="track')}<span class="row soft small" style="width:100%"><span>יעד ${money(x.target)}</span><span>${l > 0 ? 'נשארו ' + money(l) : 'היעד הושג'}</span></span></button>`; }).join('') || '<p class="soft" style="margin:0">פותחים קופה לפסח, לבר מצווה או לכל אירוע, ומפקידים אליה מעט בכל חודש. כשמגיע הזמן, רושמים את ההוצאות כיורדות מהקופה והן לא מכבידות על החודש.</p>') +
       `<div class="end" style="display:grid;gap:12px">${g.length ? `<button class="btn" ${act('add', 'fund')}>הפקדה לקופה</button>` : ''}<button class="btn ${g.length ? 'line' : ''}" ${act('goal', 'fund')}>פתיחת קופה</button></div>`;
+  },
+  recs() {
+    const all = S.items.filter(i => i.rec).sort((x, y) => x.date < y.date ? 1 : -1), kindOf = i => i.kind === 'exp' && isSpend(i) ? i.cat || 'אחר' : KINDS[i.kind], cs = [...new Set(all.map(kindOf))];
+    if (RCAT && !cs.includes(RCAT)) RCAT = '';
+    const by = new Map(); for (const i of all) if (!RCAT || kindOf(i) === RCAT) { const m = i.date.slice(0, 7); (by.get(m) || by.set(m, []).get(m)).push(i); }
+    return title('קטלוג קבלות', 'exp') + `<div class="pair"><button class="btn" ${act('shoot')}>${svg('cam')}צילום קבלה</button><button class="btn line" ${act('choose')}>${svg('phone')}קבלה מהטלפון</button></div>${INPUTS}` +
+      (cs.length > 1 ? `<div class="kinds" role="group" aria-label="סוג">${['', ...cs].map(c => `<button ${act('rcat', c)} aria-pressed="${c === RCAT}">${esc(c || 'הכול')}</button>`).join('')}</div>` : '') +
+      ([...by].map(([m, l]) => `<section>${head(monthFull(m), total(l))}<div class="grid">${l.map(i => `<button class="rc" ${act('found', i.id)}><span class="im" data-rec="${esc(i.id)}"></span><span class="d"><span>${esc(i.name)}</span><span class="n">${money(i.amt)}</span><span class="soft small">${+i.date.slice(8)} ב${monthName(i.date)}, ${esc(kindOf(i))}</span></span></button>`).join('')}</div></section>`).join('') ||
+        `<div class="blank">${svg('slip', 54)}<p>מצלמים קבלה, או בוחרים צילום מסך או PDF מהטלפון. האפליקציה קוראת את הסכום, החנות והתאריך, ואתה רק מאשר.</p><p class="small">הקריאה נעשית בטלפון. הקבלות לא נשלחות לשום מקום.</p></div>`);
+  },
+  scan() {
+    const r = Q2[0]; if (!r) return V.recs();
+    const top = title(r.st === 'work' ? 'קורא את הקבלה' : 'הקבלה נקראה', 'recs').replace(act('go', 'recs'), act('dropall')) + (Q2.length > 1 ? `<div class="soft small" style="margin-top:-14px">נשארו ${Q2.length} קבלות</div>` : '') + `<button class="shotbox ${r.st === 'work' ? 'busy' : ''}" ${act('zoom')} aria-label="הגדלת הקבלה" style="background-image:url(${r.pic})"></button>`;
+    if (r.st === 'work') return top + `<div class="soft" role="status" style="text-align:center">${r.step === 'load' ? 'מכין את הקורא. בפעם הראשונה זה לוקח קצת יותר' : r.step === 'sums' ? 'מחפש את הסכום' : 'קורא מה כתוב'}</div><button class="btn quiet end" ${act('byhand')}>להזין בעצמי</button>`;
+    const twin = S.items.find(i => i.kind === 'exp' && i.rep === 'once' && i.date === r.date && i.amt === num(r.amt)), notes = [];
+    if (r.st === 'bad') notes.push(r.why || 'לא הצלחתי לקרוא את הקבלה. אפשר להשלים כאן, או לצלם שוב באור טוב.');
+    else if (!num(r.amt)) notes.push('לא מצאתי את הסכום. כתוב אותו לפי הקבלה.'); else if (!r.sure) notes.push('לא בטוח שהסכום נקרא נכון. בדוק מול הקבלה.');
+    if (r.st === 'ok' && !r.dated) notes.push('לא מצאתי תאריך, אז רשמתי את היום.');
+    if (twin) notes.push(`כבר רשומה הוצאה של ${money(twin.amt)} באותו תאריך: ${esc(twin.name)}. אולי זו אותה קנייה.`);
+    return top + notes.map(n => `<div class="un" role="status">${n}</div>`).join('') + `<label for="ramt">סכום בשקלים<input class="sum ${r.sure ? '' : 'bad-in'}" id="ramt" data-r="amt" inputmode="decimal" autocomplete="off" value="${esc(r.amt)}" placeholder="0"></label><label for="rshop">איפה קנית<input id="rshop" data-r="shop" autocomplete="off" value="${esc(r.shop)}"></label><label for="rdate">תאריך<input id="rdate" type="date" data-r="date" value="${esc(r.date)}"></label><div class="lab">סוג ההוצאה<div class="picks">${[...new Set([...CATS, ...Object.keys(S.budgets)])].map(c => `<button ${act('rpick', c)} aria-pressed="${c === r.cat}">${esc(c)}</button>`).join('')}</div></div>
+      <div class="end" style="display:grid;gap:8px"><button class="btn" ${act('keep')}>הוספה להוצאות</button><button class="btn quiet" ${act('drop')}>${Q2.length > 1 ? 'לדלג על הקבלה הזאת' : 'ביטול'}</button></div>`;
   },
   find() {
     return title('חיפוש', 'home') + `<label class="search">${svg('find')}<input id="q" type="search" enterkeyhint="search" autocomplete="off" aria-label="חיפוש" placeholder="שם, סוג או סכום" value="${esc(Q.text)}"></label>` +
@@ -132,7 +154,7 @@ const V = {
   more() {
     const s = S.set, sw = (k, t, on = s[k]) => `<div class="row"><span>${t}</span><button class="sw" role="switch" aria-checked="${!!on}" aria-label="${t}" ${act('set', k)}><i></i></button></div>`;
     const lnk = (g, t, d) => `<button class="panel row" style="width:100%" ${act('go', g)}><span class="t"><span style="display:block">${t}</span><span class="soft small">${d}</span></span>${svg('next', 20)}</button>`;
-    return `<h1 style="font-size:31px">עוד</h1><div style="display:grid;gap:8px">${lnk('sum', 'סיכומים וגרפים', 'השוואה בין חודשים וייצוא לאקסל')}${lnk('funds', 'קופות לחגים ולאירועים', 'פסח, בר מצווה ועוד')}</div>` +
+    return `<h1 style="font-size:31px">עוד</h1><div style="display:grid;gap:8px">${lnk('sum', 'סיכומים וגרפים', 'השוואה בין חודשים וייצוא לאקסל')}${lnk('recs', 'קטלוג קבלות', 'קריאת קבלה והוספה להוצאות')}${lnk('funds', 'קופות לחגים ולאירועים', 'פסח, בר מצווה ועוד')}</div>` +
       `<section>${head('תזכורות והתראות')}<div class="list">${sw('bills', 'חשבונות, יומיים לפני')}${sw('maaser', 'מעשרות, בסוף החודש')}${sw('dep', 'הפקדות לחיסכון ולהשקעות')}${sw('budget', 'כשמגיעים ל־90% מתקציב')}${sw('keep', 'שמירת גיבוי, פעם בחודש')}</div><div style="display:grid;gap:10px;padding-top:12px">${canNotify() ? `<button class="btn line" ${act('notify')}>הפעלת התראות בטלפון</button>` : ''}<button class="btn line" ${act('ics')}>הוספת התאריכים ליומן</button><div class="soft small">${PH ? 'התזכורות מגיעות בבוקר, גם כשהאפליקציה סגורה. אפשר להוסיף אותן גם ליומן, בלי הסכומים.' : 'היומן הוא הדרך הבטוחה לקבל תזכורת בזמן. הסכומים לא נכנסים אליו.'}</div></div></section>` +
       `<section>${head('פרטיות ומראה')}<div class="list">${sw('lock', 'נעילה בקוד', s.lock)}${s.lock && canFinger() ? sw('finger', 'כניסה בטביעת אצבע', s.lock.cred) : ''}${sw('light', 'מצב בהיר')}</div></section>` +
       `<section>${head('גיבוי')}<div style="display:grid;gap:10px;padding-top:12px"><div class="soft small">${S.backup ? 'הגיבוי האחרון: ' + S.backup.split('-').reverse().join('/') : 'עוד לא נשמר גיבוי.'} הנתונים נמצאים רק במכשיר הזה, ובלי גיבוי הם יאבדו אם המכשיר יאבד. קובץ הגיבוי לא נעול, אז כדאי לשמור אותו במקום פרטי.</div><div class="two"><button class="btn line" ${act('backup')}>שמירת גיבוי</button><button class="btn line" ${act('restore')}>שחזור מגיבוי</button></div><input type="file" id="bfile" accept=".json,application/json" hidden></div></section>`;
@@ -150,6 +172,75 @@ const V = {
     return title('קוד כניסה', 'more') + `<p class="soft" style="margin:0">בחר 4 ספרות. אם תשכח את הקוד, הדרך היחידה להיכנס היא למחוק את הנתונים ולשחזר מגיבוי, אז כדאי לשמור גיבוי קודם.</p>` + keypad(F && F.first ? 'הקש שוב את אותו קוד' : 'הקש קוד חדש');
   }
 };
+/* ---------- receipts ---------- */
+const INPUTS = '<input type="file" id="shoot" accept="image/*" capture="environment" hidden><input type="file" id="choose" accept="image/*,application/pdf" multiple hidden>';
+let reader = null, readId = 0; const waiting = {};
+function readPicture(cv, step) {
+  if (!reader) {
+    reader = new Worker('read/worker.js');
+    reader.onmessage = e => { const w = waiting[e.data.id]; if (!w) return; if (e.data.step) return w.step(e.data.step); delete waiting[e.data.id]; e.data.ok ? w.ok(e.data.ok) : w.no(new Error(e.data.bad)); };
+    reader.onerror = () => { for (const k in waiting) { waiting[k].no(new Error('worker')); delete waiting[k]; } reader = null; };
+  }
+  const id = ++readId, px = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data.buffer;
+  return new Promise((ok, no) => {
+    const t = setTimeout(() => { if (waiting[id]) { delete waiting[id]; reader?.terminate(); reader = null; no(new Error('timeout')); } }, 120000);
+    waiting[id] = { step, ok: v => { clearTimeout(t); ok(v); }, no: e => { clearTimeout(t); no(e); } };
+    reader.postMessage({ id, rgba: px, w: cv.width, h: cv.height, today: now() }, [px]);
+  });
+}
+/* Accepts pictures and PDF files, one or several, and reads them one after another */
+async function takeReceipts(sources) {
+  const list = [];
+  for (const s of sources) {
+    if (typeof s === 'string') list.push(s);
+    else if (s.type === 'application/pdf' || /\.pdf$/i.test(s.name)) {
+      if (!PH?.pdf) { toast('קבלת PDF נפתחת רק באפליקציה המעודכנת'); continue; }
+      const u = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(s); });
+      if (await phone('pdf', () => PH.pdf(u.slice(u.indexOf(',') + 1)))) list.push(PH.take()); else toast('אי אפשר לפתוח את ה־PDF הזה');
+    } else list.push(s);
+  }
+  for (const s of list) {
+    const url = typeof s === 'string' ? s : URL.createObjectURL(s);
+    try {
+      const i = new Image(); i.src = url; await i.decode();
+      const at = (k, max) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(i.width * k)); c.height = Math.max(1, Math.round(i.height * k)); const x = c.getContext('2d', max ? { willReadFrequently: true } : undefined); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(i, 0, 0, c.width, c.height); return c; };
+      const r = { st: 'work', step: 'load', amt: '', shop: '', date: now(), cat: 'אחר', sure: true, dated: false };
+      r.pic = at(Math.min(1, 1400 / i.width, 3600 / i.height, Math.sqrt(2.6e6 / i.width / i.height))).toDataURL('image/jpeg', .72);
+      r.big = at(Math.min(1, 6000 / i.height, Math.sqrt(8e6 / i.width / i.height)), 1); Q2.push(r);
+    } catch (e) { toast('אי אפשר לקרוא את הקובץ הזה'); }
+    if (url !== s) URL.revokeObjectURL(url);
+  }
+  if (Q2.length) { go('scan'); work(); }
+}
+let working = false;
+async function work() {
+  if (working) return; working = true;
+  for (let r; (r = Q2.find(x => x.big));) {
+    const big = r.big; r.big = null;
+    const show = () => { if (Q2[0] === r && view() === 'scan' && !locked) draw(); };
+    try {
+      const v = await readPicture(big, s => { if (r.st === 'work') { r.step = s; show(); } });
+      if (r.st === 'work') Object.assign(r, { st: v.words || v.amt ? 'ok' : 'bad', amt: v.amt ? String(v.amt) : '', sure: v.sure, shop: v.shop, date: v.date || now(), dated: !!v.date, cat: v.cat });
+      if (r.st === 'bad') r.sure = false;
+    } catch (e) { if (r.st === 'work') Object.assign(r, { st: 'bad', sure: false, why: navigator.onLine ? '' : 'בפעם הראשונה צריך אינטרנט כדי להכין את הקורא. אפשר להשלים כאן בעצמך.' }); }
+    big.width = 0; show();
+  }
+  working = false;
+}
+async function keepReceipt() {
+  const r = Q2[0], amt = num(r.amt); if (!amt) return miss('צריך לכתוב את הסכום', '#ramt'); if (!/^\d{4}-\d\d-\d\d$/.test(r.date)) return miss('חסר תאריך', '#rdate');
+  const n = { id: uid(), kind: 'exp', src: 'exp', rep: 'once', name: r.shop.trim() || r.cat, amt, cat: r.cat, date: r.date, rec: 1 }, m = r.date.slice(0, 7), before = hot(S, m).map(c => c.name);
+  try { await DB.put('rec', n.id, r.pic); } catch (e) { delete n.rec; }
+  S.items.push(n); Q2.shift(); M = m; scrollTo(0, 0); go(Q2.length ? 'scan' : 'recs');
+  const c = S.set.budget && hot(S, m).find(c => !before.includes(c.name));
+  if (await store()) toast(c ? `${c.name}: ${c.pct > 100 ? 'עברת את התקציב' : 'הגעת ל־' + c.pct + '% מהתקציב'}` : n.rec ? `${money(amt)} נוספו להוצאות של ${monthName(m)}` : 'ההוצאה נשמרה, בלי התמונה'); else draw();
+}
+/* Pictures of the catalog are fetched only when they come into sight */
+const seen = 'IntersectionObserver' in self ? new IntersectionObserver(l => l.forEach(async e => { if (!e.isIntersecting) return; const el = e.target; seen.unobserve(el); const p = await DB.get('rec', el.dataset.rec).catch(() => null); if (p) el.style.backgroundImage = `url(${p})`; }), { rootMargin: '300px' }) : null;
+/* Receipts shared to the app from WhatsApp, mail and the like */
+function inbox() { if (locked || !PH?.take) return; const l = []; for (let p; (p = PH.take());) l.push(p); if (l.length) takeReceipts(l); }
+window.phoneShared = inbox;
+
 /* ---------- search ---------- */
 const flat = t => String(t || '').toLowerCase().replace(/["'׳״]/g, '').replace(/[-־]/g, ' ').trim();
 function search() {
@@ -179,7 +270,7 @@ const sel = (id, t, l, v) => `<label for="${id}">${t}<select id="${id}">${l.map(
 const keypad = t => `<div style="display:flex;flex-direction:column;align-items:center;gap:20px;padding-top:12px"><h2 style="font-size:28px" role="status">${t}</h2><div class="dots" role="img" aria-label="הוקשו ${PIN.length} ספרות מתוך 4">${[0, 1, 2, 3].map(i => `<i class="${i < PIN.length ? 'f' : ''}"></i>`).join('')}</div><div class="keys">${'123456789'.split('').map(k => `<button ${act('key', k)}>${k}</button>`).join('')}<span></span><button ${act('key', 0)}>0</button><button class="x" aria-label="מחיקה" ${act('key', 'x')}>${svg('del', 28)}</button></div></div>`;
 
 /* ---------- drawing and moving between screens ---------- */
-const NAV = [['home', 'בית'], ['inc', 'הכנסות'], ['exp', 'הוצאות'], ['maaser', 'מעשרות'], ['save', 'חיסכון'], ['more', 'עוד']], INSIDE = { sum: 'more', funds: 'more', cat: 'exp', find: 'home' }, BARE = ['add', 'goal', 'pin'];
+const NAV = [['home', 'בית'], ['inc', 'הכנסות'], ['exp', 'הוצאות'], ['maaser', 'מעשרות'], ['save', 'חיסכון'], ['more', 'עוד']], INSIDE = { sum: 'more', funds: 'more', cat: 'exp', find: 'home', recs: 'exp' }, BARE = ['scan', 'add', 'goal', 'pin'];
 const view = () => { const h = location.hash.slice(1); return V[h] ? h : 'home'; };
 let shown = '';
 function draw() {
@@ -194,6 +285,7 @@ function draw() {
   app.className = bare ? 'bare' : '';
   app.innerHTML = (storeOK ? '' : `<button class="panel warn" ${act('retry')}>${svg('bell')}<span>השינוי האחרון עוד לא נשמר בטלפון. אל תסגור את האפליקציה. לחץ כאן כדי לנסות שוב.</span></button>`) + V[v]();
   $('#nav').innerHTML = bare ? '' : `<nav aria-label="ניווט ראשי"><div>${NAV.map(([k, t]) => `<a href="#${k}" ${(INSIDE[v] || v) === k ? 'aria-current="page"' : ''}>${svg(k)}${t}</a>`).join('')}</div></nav>`;
+  if (seen) app.querySelectorAll('[data-rec]').forEach(e => seen.observe(e));
   shown = v; scrollTo(0, y); if (id && $('#' + id)) $('#' + id).focus({ preventScroll: true });
 }
 const go = v => { if (view() === v) draw(); else location.hash = v; };
@@ -339,15 +431,15 @@ async function key(k) {
   if (PIN.length < 4) return;
   const p = PIN; await new Promise(r => setTimeout(r, 150));
   if (locked) {
-    if (await hash(p, un64(S.set.lock.salt)) === S.set.lock.hash) { locked = false; tries = 0; } else if (++tries % 5 === 0) { waitTill = Date.now() + 3e4; setTimeout(draw, 30100); }
+    if (await hash(p, un64(S.set.lock.salt)) === S.set.lock.hash) { locked = false; tries = 0; setTimeout(inbox); } else if (++tries % 5 === 0) { waitTill = Date.now() + 3e4; setTimeout(draw, 30100); }
   } else if (!F?.first) F = { first: p };
   else if (F.first !== p) { F = null; toast('הקודים לא זהים. נסה שוב'); }
   else { const s = crypto.getRandomValues(new Uint8Array(16)); S.set.lock = { salt: b64(s), hash: await hash(p, s) }; F = null; PIN = ''; if (await store()) toast('הנעילה פעילה'); return go('more'); }
   PIN = ''; draw();
 }
 async function finger() {
-  if (PH) { if (await phone('finger', () => PH.finger())) { locked = false; tries = 0; PIN = ''; draw(); } return; }
-  try { await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id: un64(S.set.lock.cred) }], userVerification: 'required', timeout: 6e4 } }); locked = false; tries = 0; PIN = ''; draw(); } catch (e) { toast('לא זוהתה טביעת אצבע. אפשר להקיש קוד'); }
+  if (PH) { if (await phone('finger', () => PH.finger())) { locked = false; tries = 0; PIN = ''; draw(); inbox(); } return; }
+  try { await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id: un64(S.set.lock.cred) }], userVerification: 'required', timeout: 6e4 } }); locked = false; tries = 0; PIN = ''; draw(); inbox(); } catch (e) { toast('לא זוהתה טביעת אצבע. אפשר להקיש קוד'); }
 }
 async function addFinger() {
   if (PH) { if (await phone('finger', () => PH.finger())) { S.set.lock.cred = 'phone'; await store(); toast('טביעת האצבע הופעלה'); } else toast('טביעת האצבע לא אושרה'); return draw(); }
@@ -404,6 +496,9 @@ const A = {
     else S.set[v] = !S.set[v];
     await store(); draw();
   },
+  shoot: () => $('#shoot').click(), choose: () => $('#choose').click(), rcat: v => { RCAT = v; draw(); }, rpick: v => { Q2[0].cat = v; draw(); }, keep: keepReceipt,
+  drop: () => { Q2.shift(); go(Q2.length ? 'scan' : 'recs'); }, dropall: () => { Q2 = []; go('recs'); }, byhand: () => { Object.assign(Q2[0], { st: 'hand', sure: true }); draw(); },
+  zoom: () => ask('הקבלה', `<img class="shot" alt="הקבלה" src="${Q2[0].pic}">`, [['', 'סגירה']]),
   retry: async () => { if (await store()) toast('נשמר'); draw(); },
   key, finger, backup, restore: () => $('#bfile').click(),
   forgot: async () => { if (!await ask('שכחת את הקוד?', 'כדי להיכנס צריך למחוק את כל הנתונים מהטלפון, ואחר כך אפשר לשחזר מקובץ גיבוי. בלי גיבוי הנתונים יאבדו.', [['', 'חזרה', ''], ['wipe', 'למחוק הכול', 'line']])) return; S = blank(); await DB.clear('rec').catch(() => {}); await store(); locked = false; PIN = ''; tries = 0; go('more'); draw(); },
@@ -412,16 +507,18 @@ const A = {
   notify: () => notifyOn(true)
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b || busy) return;
-  const slow = /^(saveitem|delitem|goalsave|goaldel|restore|backup)$/.test(b.dataset.a); if (slow) busy = true;
+  const slow = /^(keep|saveitem|delitem|goalsave|goaldel|restore|backup)$/.test(b.dataset.a); if (slow) busy = true;
   Promise.resolve().then(() => A[b.dataset.a](b.dataset.v)).catch(x => toast('משהו השתבש: ' + (x && x.message || x))).finally(() => { if (slow) busy = false; }); });
 document.addEventListener('input', e => {
   document.querySelectorAll('.err').forEach(x => x.remove()); e.target.classList.remove('bad-in');
-  const t = e.target; if (t.id === 'q') { Q.text = t.value; $('#found').innerHTML = found(); } if (t.dataset.f && F) F[t.dataset.f] = t.value; if (t.dataset.g && G) G[t.dataset.g] = t.value;
+  const t = e.target; if (t.id === 'q') { Q.text = t.value; $('#found').innerHTML = found(); } if (t.dataset.r && Q2[0]) Q2[0][t.dataset.r] = t.value; if (t.dataset.f && F) F[t.dataset.f] = t.value; if (t.dataset.g && G) G[t.dataset.g] = t.value;
   if (t.dataset.f === 'amt' || t.dataset.f === 'start' || t.dataset.f === 'n') { const n = $('#note'), d = document.createElement('div'); d.innerHTML = V.add(); n.innerHTML = d.querySelector('#note').innerHTML; }
 });
 document.addEventListener('change', async e => {
   const t = e.target;
   if (t.id === 'srcg') F.src = t.value; if (t.id === 'goal') F.goal = t.value;
+  if ((t.id === 'shoot' || t.id === 'choose') && t.files.length) { const l = [...t.files]; t.value = ''; return takeReceipts(l); }
+  if (t.id === 'file' && t.files[0] && F?.kind === 'exp' && F.src === 'exp' && !F.id && !num(F.amt)) { const l = [...t.files]; F = null; return takeReceipts(l); }
   if (t.id === 'file' && t.files[0]) { try { F.photo = await shrink(t.files[0]); } catch (x) { toast('אי אפשר לקרוא את התמונה הזאת'); } draw(); }
   if (t.id === 'bfile' && t.files[0]) { const f = t.files[0]; t.value = ''; restore(f); }
 });
@@ -435,6 +532,7 @@ addEventListener('hashchange', () => { if (view() !== 'add' && view() !== 'pin')
   window.claude?.hot?.snapshot(() => view() === 'pin' ? {} : { F, G, M, CAT });
   const boot = d => { if (d?.M) ({ F, G, M, CAT } = d); draw(); };
   window.claude?.hot?.ready ? claude.hot.ready(boot) : boot(window.claude?.hot?.data);
+  inbox();
   if (window.claude?.use) claude.use('downloads').then(d => saver = d);
   else if ('serviceWorker' in navigator && top === self && /^http/.test(location.protocol)) {
     const old = navigator.serviceWorker.controller;

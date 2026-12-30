@@ -7,14 +7,21 @@ import android.app.NotificationManager;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ImageDecoder;
 import android.graphics.Insets;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
+import android.graphics.BitmapFactory;
+import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
+import android.os.ParcelFileDescriptor;
+import android.content.ClipData;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.view.WindowInsets;
@@ -27,7 +34,14 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
  * Shows the app's own page and gives it what only a phone app has: reminders on time, fingerprint, saving files, the camera.
@@ -40,6 +54,7 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> picking;
     private Uri photo;
     private byte[] saving;
+    private final ConcurrentLinkedQueue<String> inbox = new ConcurrentLinkedQueue<>(); // pictures waiting for the page, as data URLs
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -85,15 +100,19 @@ public class MainActivity extends Activity {
             public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> done, FileChooserParams p) {
                 if (picking != null) picking.onReceiveValue(null);
                 picking = done;
-                boolean image = p.getAcceptTypes().length > 0 && p.getAcceptTypes()[0].startsWith("image");
-                Intent pick = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(image ? "image/*" : "*/*");
-                Intent choose = Intent.createChooser(pick, image ? "קבלה" : "קובץ גיבוי");
+                String want = String.join(",", p.getAcceptTypes());
+                boolean image = want.contains("image"), many = p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
+                Intent pick = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(!image ? "*/*" : want.contains("pdf") ? "*/*" : "image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, many);
+                if (image && want.contains("pdf")) pick.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "application/pdf"});
+                Intent choose = many ? pick : Intent.createChooser(pick, image ? "קבלה" : "קובץ גיבוי");
                 photo = null;
-                if (image && Build.VERSION.SDK_INT >= 29) try {
+                if (image && !many && Build.VERSION.SDK_INT >= 29) try {
                     ContentValues c = new ContentValues();
                     c.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
                     photo = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c);
-                    choose.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, photo).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)});
+                    Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, photo).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    if (p.isCaptureEnabled()) try { startActivityForResult(camera, PICK); return true; } catch (RuntimeException e) { /* no camera app: offer the files instead */ }
+                    choose.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{camera});
                 } catch (RuntimeException e) { photo = null; }
                 try { startActivityForResult(choose, PICK); } catch (RuntimeException e) { picking = null; return false; }
                 return true;
@@ -101,6 +120,64 @@ public class MainActivity extends Activity {
         });
         web.addJavascriptInterface(new Phone(), "Phone");
         web.loadUrl(HOME);
+        if (state == null) shared(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); shared(i); }
+
+    /** Receipts sent here with "share" in another app */
+    @SuppressWarnings("deprecation")
+    private void shared(Intent i) {
+        if (i == null || i.getAction() == null || !i.getAction().startsWith(Intent.ACTION_SEND) || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        List<Uri> l = new ArrayList<>();
+        if (Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())) { ArrayList<Uri> a = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM); if (a != null) l.addAll(a); }
+        else { Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM); if (u != null) l.add(u); }
+        i.setAction(Intent.ACTION_MAIN);
+        new Thread(() -> {
+            for (Uri u : l.subList(0, Math.min(20, l.size()))) try {
+                if (!"content".equals(u.getScheme())) continue; // only what the other app really handed over
+                String t = getContentResolver().getType(u);
+                File f = File.createTempFile("in", null, getCacheDir());
+                try {
+                    try (InputStream in = getContentResolver().openInputStream(u); OutputStream o = new FileOutputStream(f)) { byte[] b = new byte[65536]; long all = 0; for (int n; (n = in.read(b)) > 0; ) { all += n; if (all > 60_000_000L) throw new Exception("too large"); o.write(b, 0, n); } }
+                    inbox.add("application/pdf".equals(t) ? pdf(f) : picture(f));
+                } finally { f.delete(); }
+            } catch (Exception | OutOfMemoryError e) { /* not a readable picture: skip it */ }
+            tell("window.phoneShared && phoneShared()");
+        }).start();
+    }
+
+    private static String url(Bitmap b) {
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        b.compress(Bitmap.CompressFormat.JPEG, 90, o); b.recycle();
+        return "data:image/jpeg;base64," + Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP);
+    }
+
+    private static String picture(File f) throws Exception {
+        if (Build.VERSION.SDK_INT >= 28) return url(ImageDecoder.decodeBitmap(ImageDecoder.createSource(f), (d, info, s) -> {
+            d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+            double k = Math.min(1, Math.sqrt(9e6 / ((double) info.getSize().getWidth() * info.getSize().getHeight())));
+            d.setTargetSize(Math.max(1, (int) (info.getSize().getWidth() * k)), Math.max(1, (int) (info.getSize().getHeight() * k)));
+        }));
+        BitmapFactory.Options o = new BitmapFactory.Options(); o.inJustDecodeBounds = true; BitmapFactory.decodeFile(f.getPath(), o);
+        int n = 1; while ((long) o.outWidth * o.outHeight / (n * n) > 9_000_000L) n *= 2;
+        o.inJustDecodeBounds = false; o.inSampleSize = n;
+        return url(BitmapFactory.decodeFile(f.getPath(), o));
+    }
+
+    /** The first page, and the last one under it when the bill is longer: that is where the total is */
+    private static String pdf(File f) throws Exception {
+        try (PdfRenderer r = new PdfRenderer(ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY))) {
+            int[] pages = r.getPageCount() > 1 ? new int[]{0, r.getPageCount() - 1} : new int[]{0};
+            Bitmap[] b = new Bitmap[pages.length]; int h = 0, w = 1400;
+            for (int i = 0; i < b.length; i++) try (PdfRenderer.Page p = r.openPage(pages[i])) {
+                b[i] = Bitmap.createBitmap(w, Math.max(1, Math.min(4000, w * p.getHeight() / p.getWidth())), Bitmap.Config.ARGB_8888); b[i].eraseColor(Color.WHITE);
+                p.render(b[i], null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); h += b[i].getHeight();
+            }
+            Bitmap all = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); Canvas c = new Canvas(all); int y = 0;
+            for (Bitmap x : b) { c.drawBitmap(x, 0, y, null); y += x.getHeight(); x.recycle(); }
+            return url(all);
+        }
     }
 
     private void tell(String js) { runOnUiThread(() -> web.evaluateJavascript(js, null)); }
@@ -109,9 +186,13 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int what, int result, Intent data) {
         super.onActivityResult(what, result, data);
         if (what == PICK && picking != null) {
-            Uri chosen = result != RESULT_OK ? null : data != null && data.getData() != null ? data.getData() : photo;
-            if (photo != null && !photo.equals(chosen)) getContentResolver().delete(photo, null, null); // no empty picture left behind
-            picking.onReceiveValue(chosen == null ? null : new Uri[]{chosen});
+            List<Uri> l = new ArrayList<>();
+            ClipData clip = result == RESULT_OK && data != null ? data.getClipData() : null;
+            if (clip != null && clip.getItemCount() > 1) for (int n = 0; n < clip.getItemCount(); n++) l.add(clip.getItemAt(n).getUri());
+            else if (result == RESULT_OK && data != null && data.getData() != null) l.add(data.getData());
+            else if (result == RESULT_OK && photo != null) l.add(photo);
+            if (photo != null && !l.contains(photo)) getContentResolver().delete(photo, null, null); // no empty picture left behind
+            picking.onReceiveValue(l.isEmpty() ? null : l.toArray(new Uri[0]));
             picking = null; photo = null;
         }
         if (what == SAVE) {
@@ -139,6 +220,19 @@ public class MainActivity extends Activity {
                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFY);
                 else tell("phoneBack('notify'," + allowed() + ")");
             });
+        }
+
+        /** The next waiting picture, or nothing */
+        @JavascriptInterface public String take() { String s = inbox.poll(); return s == null ? "" : s; }
+
+        /** Turns a PDF into a picture, which then waits in take() */
+        @JavascriptInterface public void pdf(String base64) {
+            new Thread(() -> {
+                boolean ok = false; File f = null;
+                try { f = File.createTempFile("in", null, getCacheDir()); try (OutputStream o = new FileOutputStream(f)) { o.write(Base64.decode(base64, Base64.DEFAULT)); } inbox.add(MainActivity.pdf(f)); ok = true; }
+                catch (Exception | OutOfMemoryError e) { ok = false; } finally { if (f != null) f.delete(); }
+                tell("phoneBack('pdf'," + ok + ")");
+            }).start();
         }
 
         @JavascriptInterface public void notifyNow(String key, String text) { Reminders.show(MainActivity.this, key, text); }

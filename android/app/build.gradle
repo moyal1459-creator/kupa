@@ -6,8 +6,8 @@ android {
         applicationId "app.kupa.mybank"
         minSdk 26
         targetSdk 35
-        versionCode 1      // must grow with every new APK
-        versionName "1.0"
+        versionCode 2      // must grow with every new APK
+        versionName "1.1"
     }
     buildFeatures { buildConfig true }
     // A key for installing straight from GitHub, so a new APK installs over the old one.

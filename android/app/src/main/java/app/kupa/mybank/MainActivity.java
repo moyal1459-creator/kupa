@@ -142,7 +142,7 @@ public class MainActivity extends Activity {
                     try (InputStream in = getContentResolver().openInputStream(u); OutputStream o = new FileOutputStream(f)) { byte[] b = new byte[65536]; long all = 0; for (int n; (n = in.read(b)) > 0; ) { all += n; if (all > 60_000_000L) throw new Exception("too large"); o.write(b, 0, n); } }
                     inbox.add("application/pdf".equals(t) ? pdf(f) : picture(f));
                 } finally { f.delete(); }
-            } catch (Exception | OutOfMemoryError e) { /* not a readable picture: skip it */ }
+            } catch (Exception | OutOfMemoryError e) { android.util.Log.w("MyBank", "shared file skipped: " + e); }
             tell("window.phoneShared && phoneShared()");
         }).start();
     }

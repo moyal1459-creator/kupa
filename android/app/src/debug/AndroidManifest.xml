@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- only in the test build: stands in for another app that shares a receipt -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application><provider android:name=".TestShare" android:authorities="app.kupa.mybank.test" android:exported="false" /></application>
+</manifest>

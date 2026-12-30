@@ -137,7 +137,7 @@ public class MainActivity extends Activity {
             for (Uri u : l.subList(0, Math.min(20, l.size()))) try {
                 if (!"content".equals(u.getScheme())) continue; // only what the other app really handed over
                 String t = getContentResolver().getType(u);
-                File f = File.createTempFile("in", null, getCacheDir());
+                File f = File.createTempFile("receipt", null, getCacheDir());
                 try {
                     try (InputStream in = getContentResolver().openInputStream(u); OutputStream o = new FileOutputStream(f)) { byte[] b = new byte[65536]; long all = 0; for (int n; (n = in.read(b)) > 0; ) { all += n; if (all > 60_000_000L) throw new Exception("too large"); o.write(b, 0, n); } }
                     inbox.add("application/pdf".equals(t) ? pdf(f) : picture(f));
@@ -229,7 +229,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void pdf(String base64) {
             new Thread(() -> {
                 boolean ok = false; File f = null;
-                try { f = File.createTempFile("in", null, getCacheDir()); try (OutputStream o = new FileOutputStream(f)) { o.write(Base64.decode(base64, Base64.DEFAULT)); } inbox.add(MainActivity.pdf(f)); ok = true; }
+                try { f = File.createTempFile("receipt", null, getCacheDir()); try (OutputStream o = new FileOutputStream(f)) { o.write(Base64.decode(base64, Base64.DEFAULT)); } inbox.add(MainActivity.pdf(f)); ok = true; }
                 catch (Exception | OutOfMemoryError e) { ok = false; } finally { if (f != null) f.delete(); }
                 tell("phoneBack('pdf'," + ok + ")");
             }).start();
